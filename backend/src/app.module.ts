@@ -15,7 +15,7 @@ import { HealthController } from "./health/health.controller";
   imports: [
     ConfigModule.forRoot({
       isGlobal: true,
-      envFilePath: ".env",
+      envFilePath: '../.env', // 使用根目录的 .env 文件
     }),
     TypeOrmModule.forRootAsync({
       useClass: DatabaseConfig,
