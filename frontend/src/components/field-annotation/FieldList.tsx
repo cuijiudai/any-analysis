@@ -11,11 +11,15 @@ import {
   Dropdown,
   Button,
   Menu,
+  InputNumber,
+  Switch,
 } from "antd";
 import {
   InfoCircleOutlined,
   BulbOutlined,
   DownOutlined,
+  EyeOutlined,
+  EyeInvisibleOutlined,
 } from "@ant-design/icons";
 import { FieldInfo, FieldAnnotation } from "../../types";
 import {
@@ -33,6 +37,7 @@ interface FieldListProps {
   loading: boolean;
   form: FormInstance;
   onFieldTypeChange?: (fieldName: string, newType: string) => void;
+  onSortFields?: () => void;
 }
 
 export const FieldList: React.FC<FieldListProps> = ({
@@ -40,6 +45,7 @@ export const FieldList: React.FC<FieldListProps> = ({
   loading,
   form,
   onFieldTypeChange,
+  onSortFields,
 }) => {
   // 支持的数据类型选项
   const dataTypeOptions = Object.values(FieldType).map(type => ({
@@ -113,6 +119,83 @@ export const FieldList: React.FC<FieldListProps> = ({
               gap: "16px",
             }}
           >
+            {/* 排序序号 */}
+            <div style={{ minWidth: "60px" }}>
+              <Form.Item
+                name={`${field.name}_displayOrder`}
+                style={{ margin: 0 }}
+                initialValue={field.annotation?.displayOrder ?? index + 1}
+              >
+                <InputNumber
+                  min={1}
+                  size="small"
+                  style={{ width: '55px' }}
+                  controls={false}
+                  title="显示顺序"
+                  onFocus={(e) => {
+                    // 记录聚焦时的原始值
+                    e.target.dataset.originalValue = e.target.value;
+                  }}
+                  onBlur={(e) => {
+                    // 使用 setTimeout 确保 Form 已经更新了值
+                    setTimeout(() => {
+                      const formValues = form.getFieldsValue();
+                      const newOrder = formValues[`${field.name}_displayOrder`];
+                      const originalValue = e.target.dataset.originalValue;
+                      const currentOrder = originalValue ? parseInt(originalValue) : (field.annotation?.displayOrder ?? index + 1);
+                      
+                      if (!newOrder || isNaN(newOrder)) return;
+                      
+                      // 如果顺序没有变化，不做处理
+                      if (newOrder === currentOrder) return;
+                      
+                      // 调整其他字段的 displayOrder
+                      fields.forEach((f) => {
+                        if (f.name === field.name) return; // 跳过当前字段
+                        
+                        const fieldOrder = formValues[`${f.name}_displayOrder`] ?? 0;
+                        
+                        if (newOrder < currentOrder) {
+                          // 向前移动（例如 9 -> 6）
+                          // 原来在 [6, 9) 之间的字段都要 +1
+                          if (fieldOrder >= newOrder && fieldOrder < currentOrder) {
+                            form.setFieldValue(`${f.name}_displayOrder`, fieldOrder + 1);
+                          }
+                        } else {
+                          // 向后移动（例如 6 -> 9）
+                          // 原来在 (6, 9] 之间的字段都要 -1
+                          if (fieldOrder > currentOrder && fieldOrder <= newOrder) {
+                            form.setFieldValue(`${f.name}_displayOrder`, fieldOrder - 1);
+                          }
+                        }
+                      });
+                      
+                      // 触发排序
+                      onSortFields?.();
+                    }, 0);
+                  }}
+                />
+              </Form.Item>
+            </div>
+
+            {/* 显示开关 */}
+            <div style={{ minWidth: "50px" }}>
+              <Form.Item
+                name={`${field.name}_isVisible`}
+                valuePropName="checked"
+                style={{ margin: 0 }}
+                initialValue={field.annotation?.isVisible !== false}
+              >
+                <Switch
+                  size="small"
+                  checkedChildren={<EyeOutlined />}
+                  unCheckedChildren={<EyeInvisibleOutlined />}
+                  title="点击切换显示/隐藏"
+                  onChange={() => onSortFields?.()}
+                />
+              </Form.Item>
+            </div>
+
             {/* 字段名称和类型 */}
             <div
               style={{

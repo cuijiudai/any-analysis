@@ -87,6 +87,8 @@ export interface FieldAnnotation {
   fieldType?: string;
   label: string;
   description?: string;
+  displayOrder?: number;
+  isVisible?: boolean;
   createdAt?: string;
 }
 

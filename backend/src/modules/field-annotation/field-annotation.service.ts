@@ -81,6 +81,25 @@ export class FieldAnnotationService {
       annotation: annotationMap.get(field.name),
     }));
 
+    // 排序逻辑：
+    // 1. 先按 isVisible 排序，可见的（true）排在前面
+    // 2. 再按 displayOrder 排序，数字越小越靠前
+    // 3. 没有标注的字段排在最后
+    fieldsWithAnnotations.sort((a, b) => {
+      const aVisible = a.annotation?.isVisible ?? false;
+      const bVisible = b.annotation?.isVisible ?? false;
+      
+      // 先按可见性排序
+      if (aVisible !== bVisible) {
+        return bVisible ? 1 : -1; // true 排在前面
+      }
+      
+      // 可见性相同，按 displayOrder 排序
+      const aOrder = a.annotation?.displayOrder ?? Number.MAX_SAFE_INTEGER;
+      const bOrder = b.annotation?.displayOrder ?? Number.MAX_SAFE_INTEGER;
+      return aOrder - bOrder;
+    });
+
     return fieldsWithAnnotations;
   }
 
@@ -111,7 +130,9 @@ export class FieldAnnotationService {
     sessionId: string,
     fieldName: string,
     label: string,
-    description?: string
+    description?: string,
+    displayOrder?: number,
+    isVisible?: boolean
   ): Promise<FieldAnnotation> {
     // 验证会话存在
     const session = await this.dataSessionRepository.findOne({
@@ -146,6 +167,8 @@ export class FieldAnnotationService {
       annotation.label = label;
       annotation.description = description;
       annotation.fieldType = fieldType; // 更新字段类型
+      if (displayOrder !== undefined) annotation.displayOrder = displayOrder;
+      if (isVisible !== undefined) annotation.isVisible = isVisible;
     } else {
       // 创建新标注
       annotation = this.fieldAnnotationRepository.create({
@@ -154,6 +177,8 @@ export class FieldAnnotationService {
         fieldType,
         label,
         description,
+        displayOrder: displayOrder ?? 0,
+        isVisible: isVisible ?? true,
       });
     }
 
@@ -173,6 +198,8 @@ export class FieldAnnotationService {
       fieldName: string;
       label: string;
       description?: string;
+      displayOrder?: number;
+      isVisible?: boolean;
     }>
   ): Promise<FieldAnnotation[]> {
     // 验证会话存在
@@ -191,7 +218,9 @@ export class FieldAnnotationService {
         sessionId,
         annotationData.fieldName,
         annotationData.label,
-        annotationData.description
+        annotationData.description,
+        annotationData.displayOrder,
+        annotationData.isVisible
       );
       savedAnnotations.push(annotation);
     }

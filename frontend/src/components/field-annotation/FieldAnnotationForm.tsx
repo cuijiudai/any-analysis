@@ -108,6 +108,8 @@ export const FieldAnnotationForm: React.FC<FieldAnnotationFormProps> = ({
         fieldName: field.name,
         label: values[`${field.name}_label`] || field.suggestedLabel,
         description: values[`${field.name}_description`] || undefined,
+        displayOrder: values[`${field.name}_displayOrder`] || 0,
+        isVisible: values[`${field.name}_isVisible`] !== false,
       }));
 
       // 批量保存标注
@@ -188,6 +190,31 @@ export const FieldAnnotationForm: React.FC<FieldAnnotationFormProps> = ({
     }
   };
 
+  const handleSortFields = () => {
+    const values = form.getFieldsValue();
+    
+    // 排序逻辑：
+    // 1. 先按 isVisible 排序，可见的（true）排在前面
+    // 2. 再按 displayOrder 排序，数字越小越靠前
+    setFields(prevFields => {
+      const sortedFields = [...prevFields].sort((a, b) => {
+        const visibleA = values[`${a.name}_isVisible`] !== false;
+        const visibleB = values[`${b.name}_isVisible`] !== false;
+        
+        // 先按可见性排序
+        if (visibleA !== visibleB) {
+          return visibleB ? 1 : -1; // true 排在前面
+        }
+        
+        // 可见性相同，按 displayOrder 排序
+        const orderA = values[`${a.name}_displayOrder`] || 0;
+        const orderB = values[`${b.name}_displayOrder`] || 0;
+        return orderA - orderB;
+      });
+      return sortedFields;
+    });
+  };
+
   return (
     <div className="field-annotation-form">
       <Card
@@ -254,6 +281,7 @@ export const FieldAnnotationForm: React.FC<FieldAnnotationFormProps> = ({
             loading={loading}
             form={form}
             onFieldTypeChange={handleFieldTypeChange}
+            onSortFields={handleSortFields}
           />
         </Form>
 

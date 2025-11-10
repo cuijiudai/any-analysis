@@ -1,5 +1,5 @@
 import { Controller, Get, Post, Delete, Param, Body, HttpCode, HttpStatus } from '@nestjs/common';
-import { IsString, IsNotEmpty, IsOptional, IsArray, ValidateNested, IsEnum } from 'class-validator';
+import { IsString, IsNotEmpty, IsOptional, IsArray, ValidateNested, IsEnum, IsNumber, IsBoolean } from 'class-validator';
 import { Type } from 'class-transformer';
 import { FieldAnnotationService } from './field-annotation.service';
 import { FieldType } from '../../common/enums/field-type.enum';
@@ -16,6 +16,14 @@ export class AnnotationItemDto {
   @IsOptional()
   @IsString()
   description?: string;
+
+  @IsOptional()
+  @IsNumber()
+  displayOrder?: number;
+
+  @IsOptional()
+  @IsBoolean()
+  isVisible?: boolean;
 }
 
 export class SaveAnnotationDto {

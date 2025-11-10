@@ -36,6 +36,12 @@ export class FieldAnnotation {
   @Column({ type: 'text', nullable: true })
   description: string | null;
 
+  @Column({ name: 'display_order', type: 'int', default: 0 })
+  displayOrder: number;
+
+  @Column({ name: 'is_visible', type: 'boolean', default: true })
+  isVisible: boolean;
+
   @CreateDateColumn({ name: 'created_at' })
   createdAt: Date;
 

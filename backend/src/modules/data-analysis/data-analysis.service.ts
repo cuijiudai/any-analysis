@@ -183,6 +183,17 @@ export class DataAnalysisService {
         name: fieldName,
         label: annotation?.label || fieldName,
         type: fieldDef?.type || 'string',
+        annotation: annotation ? {
+          id: annotation.id,
+          sessionId: annotation.sessionId,
+          fieldName: annotation.fieldName,
+          fieldType: annotation.fieldType,
+          label: annotation.label,
+          description: annotation.description,
+          displayOrder: annotation.displayOrder,
+          isVisible: annotation.isVisible,
+          createdAt: annotation.createdAt,
+        } : undefined,
       };
     });
 
