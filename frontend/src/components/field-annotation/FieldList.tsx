@@ -1,11 +1,9 @@
-import React from "react";
+import React, { useState, useEffect } from "react";
 import {
   Form,
   Input,
-  Card,
   Tag,
   Tooltip,
-  Space,
   Typography,
   FormInstance,
   Dropdown,
@@ -26,11 +24,9 @@ import {
   FieldType,
   FIELD_TYPE_LABELS,
   FIELD_TYPE_COLORS,
-  FIELD_TYPE_ICONS,
 } from "../../types/field-types";
 
-const { Text, Paragraph } = Typography;
-const { TextArea } = Input;
+const { Text } = Typography;
 
 interface FieldListProps {
   fields: (FieldInfo & { annotation?: FieldAnnotation })[];
@@ -47,20 +43,37 @@ export const FieldList: React.FC<FieldListProps> = ({
   onFieldTypeChange,
   onSortFields,
 }) => {
+  // 使用状态管理每个字段的当前类型
+  const [fieldTypes, setFieldTypes] = useState<Record<string, string>>({});
+
+  // 初始化字段类型状态
+  useEffect(() => {
+    const initialTypes: Record<string, string> = {};
+    fields.forEach(field => {
+      initialTypes[field.name] = field.annotation?.fieldType || field.type;
+    });
+    setFieldTypes(initialTypes);
+  }, [fields]);
+
   // 支持的数据类型选项
   const dataTypeOptions = Object.values(FieldType).map(type => ({
     value: type,
     label: FIELD_TYPE_LABELS[type],
     color: FIELD_TYPE_COLORS[type],
-    icon: FIELD_TYPE_ICONS[type],
   }));
 
   const getFieldTypeColor = (type: string): string => {
     return FIELD_TYPE_COLORS[type as FieldType] || "default";
   };
 
-  const getFieldTypeIcon = (type: string): string => {
-    return FIELD_TYPE_ICONS[type as FieldType] || "📄";
+  const handleFieldTypeChange = (fieldName: string, newType: string) => {
+    // 更新本地状态
+    setFieldTypes(prev => ({
+      ...prev,
+      [fieldName]: newType,
+    }));
+    // 调用父组件的回调
+    onFieldTypeChange?.(fieldName, newType);
   };
 
   const formatSampleValues = (values: any[]): string => {
@@ -222,27 +235,25 @@ export const FieldList: React.FC<FieldListProps> = ({
 
               <div style={{ marginLeft: 12 }}>
                 <Dropdown
-                  overlay={
-                    <Menu
-                      onClick={({ key }) => onFieldTypeChange?.(field.name, key)}
-                    >
-                      {dataTypeOptions.map(option => (
-                        <Menu.Item key={option.value}>
-                          <Tag color={option.color} style={{ margin: 0 }}>
-                            {option.label}
-                          </Tag>
-                        </Menu.Item>
-                      ))}
-                    </Menu>
-                  }
+                  menu={{
+                    items: dataTypeOptions.map(option => ({
+                      key: option.value,
+                      label: (
+                        <Tag color={option.color} style={{ margin: 0 }}>
+                          {option.label}
+                        </Tag>
+                      ),
+                    })),
+                    onClick: ({ key }) => handleFieldTypeChange(field.name, key),
+                  }}
                   trigger={['click']}
                 >
                   <Button size="small" style={{ minWidth: 100 }}>
                     <Tag 
-                      color={getFieldTypeColor(field.annotation?.fieldType || field.type)} 
+                      color={getFieldTypeColor(fieldTypes[field.name] || field.type)} 
                       style={{ margin: 0 }}
                     >
-                      {FIELD_TYPE_LABELS[field.annotation?.fieldType as FieldType] || 
+                      {FIELD_TYPE_LABELS[fieldTypes[field.name] as FieldType] || 
                        FIELD_TYPE_LABELS[field.type as FieldType] || 
                        field.type}
                     </Tag>

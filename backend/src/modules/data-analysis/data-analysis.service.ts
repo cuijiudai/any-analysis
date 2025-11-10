@@ -4,6 +4,7 @@ import { Repository, DataSource, SelectQueryBuilder } from 'typeorm';
 import { DataSession } from '../../entities/data-session.entity';
 import { DataTableSchema } from '../../entities/data-table-schema.entity';
 import { FieldAnnotation } from '../../entities/field-annotation.entity';
+import { DataView } from '../../entities/data-view.entity';
 import { AggregationType } from '../../entities/chart-config.entity';
 
 export interface FilterCondition {
@@ -93,6 +94,8 @@ export class DataAnalysisService {
     private readonly schemaRepository: Repository<DataTableSchema>,
     @InjectRepository(FieldAnnotation)
     private readonly annotationRepository: Repository<FieldAnnotation>,
+    @InjectRepository(DataView)
+    private readonly viewRepository: Repository<DataView>,
     private readonly dataSource: DataSource,
   ) {}
 
@@ -472,8 +475,14 @@ export class DataAnalysisService {
           queryBuilder.andWhere(`${fieldPath} LIKE :${paramName}`, { [paramName]: `%${value}%` });
           break;
         case 'in':
-          if (values && values.length > 0) {
-            queryBuilder.andWhere(`${fieldPath} IN (:...${paramName})`, { [paramName]: values });
+          // 支持 values 字段或 value 字段（当它是数组时）
+          const inValues = values || (Array.isArray(value) ? value : [value]);
+          this.logger.debug(`IN filter - field: ${field}, values: ${JSON.stringify(inValues)}, type: ${typeof inValues}, isArray: ${Array.isArray(inValues)}`);
+          if (inValues && inValues.length > 0) {
+            queryBuilder.andWhere(`${fieldPath} IN (:...${paramName})`, { [paramName]: inValues });
+            this.logger.debug(`Applied IN filter for ${field} with ${inValues.length} values`);
+          } else {
+            this.logger.warn(`IN filter skipped - no values provided for field: ${field}`);
           }
           break;
         case 'between':
@@ -785,5 +794,66 @@ export class DataAnalysisService {
     }
 
     return schema;
+  }
+
+  /**
+   * 保存视图配置
+   */
+  async saveView(data: {
+    sessionId: string;
+    name: string;
+    filters?: FilterCondition[];
+    sorts?: SortCondition[];
+    visibleColumns?: string[];
+    columnOrder?: string[];
+    columnWidths?: Record<string, number>;
+    pageSize?: number;
+  }): Promise<DataView> {
+    const view = this.viewRepository.create(data);
+    return await this.viewRepository.save(view);
+  }
+
+  /**
+   * 获取保存的视图列表
+   */
+  async getViews(sessionId: string): Promise<DataView[]> {
+    return await this.viewRepository.find({
+      where: { sessionId },
+      order: { createdAt: 'DESC' },
+    });
+  }
+
+  /**
+   * 删除视图
+   */
+  async deleteView(viewId: string): Promise<void> {
+    const result = await this.viewRepository.delete(viewId);
+    if (result.affected === 0) {
+      throw new NotFoundException(`视图 ${viewId} 不存在`);
+    }
+  }
+
+  /**
+   * 更新视图
+   */
+  async updateView(
+    viewId: string,
+    data: {
+      name?: string;
+      filters?: FilterCondition[];
+      sorts?: SortCondition[];
+      visibleColumns?: string[];
+      columnOrder?: string[];
+      columnWidths?: Record<string, number>;
+      pageSize?: number;
+    }
+  ): Promise<DataView> {
+    const view = await this.viewRepository.findOne({ where: { id: viewId } });
+    if (!view) {
+      throw new NotFoundException(`视图 ${viewId} 不存在`);
+    }
+
+    Object.assign(view, data);
+    return await this.viewRepository.save(view);
   }
 }

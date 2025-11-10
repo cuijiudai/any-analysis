@@ -1,0 +1,15 @@
+-- 创建数据视图表
+CREATE TABLE IF NOT EXISTS `data_views` (
+  `id` VARCHAR(36) PRIMARY KEY,
+  `sessionId` VARCHAR(255) NOT NULL,
+  `name` VARCHAR(255) NOT NULL,
+  `filters` JSON DEFAULT NULL,
+  `sorts` JSON DEFAULT NULL,
+  `visibleColumns` JSON DEFAULT NULL,
+  `columnOrder` JSON DEFAULT NULL,
+  `columnWidths` JSON DEFAULT NULL,
+  `pageSize` INT DEFAULT NULL,
+  `createdAt` DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+  `updatedAt` DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6),
+  INDEX `IDX_data_views_sessionId` (`sessionId`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

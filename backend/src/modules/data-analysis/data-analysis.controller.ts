@@ -583,6 +583,80 @@ export class DataAnalysisController {
   }
 
   /**
+   * 保存视图配置
+   */
+  @Post('view/save')
+  @HttpCode(HttpStatus.OK)
+  async saveView(@Body() dto: {
+    sessionId: string;
+    name: string;
+    filters?: FilterCondition[];
+    sorts?: SortCondition[];
+    visibleColumns?: string[];
+    columnOrder?: string[];
+    columnWidths?: Record<string, number>;
+    pageSize?: number;
+  }) {
+    const view = await this.dataAnalysisService.saveView(dto);
+    
+    return {
+      success: true,
+      view,
+    };
+  }
+
+  /**
+   * 获取保存的视图列表
+   */
+  @Get('view/list/:sessionId')
+  async getViews(@Param('sessionId') sessionId: string) {
+    const views = await this.dataAnalysisService.getViews(sessionId);
+    
+    return {
+      success: true,
+      views,
+    };
+  }
+
+  /**
+   * 删除视图
+   */
+  @Delete('view/:viewId')
+  async deleteView(@Param('viewId') viewId: string) {
+    await this.dataAnalysisService.deleteView(viewId);
+    
+    return {
+      success: true,
+      message: '视图已删除',
+    };
+  }
+
+  /**
+   * 更新视图
+   */
+  @Put('view/:viewId')
+  @HttpCode(HttpStatus.OK)
+  async updateView(
+    @Param('viewId') viewId: string,
+    @Body() dto: {
+      name?: string;
+      filters?: FilterCondition[];
+      sorts?: SortCondition[];
+      visibleColumns?: string[];
+      columnOrder?: string[];
+      columnWidths?: Record<string, number>;
+      pageSize?: number;
+    }
+  ) {
+    const view = await this.dataAnalysisService.updateView(viewId, dto);
+    
+    return {
+      success: true,
+      view,
+    };
+  }
+
+  /**
    * 获取字段信息（用于图表配置）
    */
   @Get('fields/:sessionId')

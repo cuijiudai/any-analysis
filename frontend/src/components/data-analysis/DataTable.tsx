@@ -12,12 +12,15 @@ import {
   Checkbox,
   Menu,
   InputNumber,
+  Modal,
+  Input,
 } from "antd";
 import {
   DownloadOutlined,
   ReloadOutlined,
   SettingOutlined,
-  MenuOutlined,
+  BarChartOutlined,
+  SaveOutlined,
 } from "@ant-design/icons";
 import type { ColumnsType, TableProps } from "antd/es/table";
 import { Resizable } from "react-resizable";
@@ -108,6 +111,15 @@ export interface DataTableProps {
   onRowSelect?: (selectedRows: any[]) => void;
   onDataChange?: (data: any[], total?: number) => void;
   onFiltersChange?: (filters: FilterCondition[]) => void;
+  onCreateChart?: () => void;
+  totalCount?: number;
+  onViewsChange?: () => void;
+  // 视图配置
+  initialVisibleColumns?: string[];
+  initialColumnOrder?: string[];
+  initialColumnWidths?: Record<string, number>;
+  initialSorts?: SortCondition[];
+  initialPageSize?: number;
 }
 
 export const DataTable: React.FC<DataTableProps> = ({
@@ -120,6 +132,14 @@ export const DataTable: React.FC<DataTableProps> = ({
   onRowSelect,
   onDataChange,
   onFiltersChange,
+  onCreateChart,
+  totalCount,
+  onViewsChange,
+  initialVisibleColumns,
+  initialColumnOrder,
+  initialColumnWidths,
+  initialSorts,
+  initialPageSize,
 }) => {
   const [loading, setLoading] = useState(false);
   const [data, setData] = useState<any[]>([]);
@@ -127,11 +147,9 @@ export const DataTable: React.FC<DataTableProps> = ({
   const [total, setTotal] = useState(0);
   const [currentPage, setCurrentPage] = useState(1);
   const [pageSize, setPageSize] = useState(defaultPageSize);
-  const [internalFilters, setInternalFilters] = useState<FilterCondition[]>([]);
   const [sorts, setSorts] = useState<SortCondition[]>([]);
 
   const [selectedRowKeys, setSelectedRowKeys] = useState<React.Key[]>([]);
-  const [selectedRows, setSelectedRows] = useState<any[]>([]);
   
   // 列显示/隐藏状态
   const [visibleColumns, setVisibleColumns] = useState<string[]>([]);
@@ -142,10 +160,48 @@ export const DataTable: React.FC<DataTableProps> = ({
   // 列宽状态
   const [columnWidths, setColumnWidths] = useState<Record<string, number>>({});
 
+  // 保存视图相关状态
+  const [saveViewModalVisible, setSaveViewModalVisible] = useState(false);
+  const [viewName, setViewName] = useState("");
+  const [savingView, setSavingView] = useState(false);
+
   // 使用外部传入的筛选条件
   const allFilters = useMemo(() => {
     return externalFilters;
   }, [externalFilters]);
+
+  // 应用初始视图配置
+  useEffect(() => {
+    if (initialVisibleColumns && initialVisibleColumns.length > 0) {
+      setVisibleColumns(initialVisibleColumns);
+    }
+  }, [initialVisibleColumns]);
+
+  useEffect(() => {
+    if (initialColumnOrder && initialColumnOrder.length > 0) {
+      setColumnOrder(initialColumnOrder);
+    }
+  }, [initialColumnOrder]);
+
+  useEffect(() => {
+    if (initialColumnWidths && Object.keys(initialColumnWidths).length > 0) {
+      setColumnWidths(initialColumnWidths);
+    }
+  }, [initialColumnWidths]);
+
+  useEffect(() => {
+    if (initialSorts && initialSorts.length > 0) {
+      setSorts(initialSorts);
+    }
+  }, [initialSorts]);
+
+  useEffect(() => {
+    if (initialPageSize && initialPageSize > 0) {
+      setPageSize(initialPageSize);
+      // 重置到第一页，避免页码超出范围
+      setCurrentPage(1);
+    }
+  }, [initialPageSize]);
 
   // 加载数据
   const loadData = useCallback(async () => {
@@ -316,7 +372,41 @@ export const DataTable: React.FC<DataTableProps> = ({
     return [headers, ...rows].join("\n");
   };
 
+  // 保存视图
+  const handleSaveView = async () => {
+    if (!viewName.trim()) {
+      message.warning("请输入视图名称");
+      return;
+    }
 
+    setSavingView(true);
+    try {
+      const response = await api.post("/data-analysis/view/save", {
+        sessionId,
+        name: viewName.trim(),
+        filters: allFilters,
+        sorts,
+        visibleColumns,
+        columnOrder,
+        columnWidths,
+        pageSize,
+      });
+
+      if (response.data.success) {
+        message.success("视图保存成功");
+        setSaveViewModalVisible(false);
+        setViewName("");
+        
+        // 通知父组件刷新视图列表
+        onViewsChange?.();
+      }
+    } catch (error) {
+      console.error("保存视图失败:", error);
+      message.error("保存视图失败");
+    } finally {
+      setSavingView(false);
+    }
+  };
 
   // 处理列宽调整
   const handleResize = (fieldName: string) => (e: any, { size }: any) => {
@@ -388,7 +478,6 @@ export const DataTable: React.FC<DataTableProps> = ({
         selectedRowKeys,
         onChange: (newSelectedRowKeys: React.Key[], newSelectedRows: any[]) => {
           setSelectedRowKeys(newSelectedRowKeys);
-          setSelectedRows(newSelectedRows);
           onRowSelect(newSelectedRows);
         },
       }
@@ -409,12 +498,30 @@ export const DataTable: React.FC<DataTableProps> = ({
             <Title level={5} style={{ margin: 0 }}>
               数据表格
             </Title>
+
             {allFilters.length > 0 && (
               <Tag color="blue">{allFilters.length} 个筛选条件</Tag>
             )}
             {selectedRowKeys.length > 0 && (
               <Tag color="green">已选择 {selectedRowKeys.length} 行</Tag>
             )}
+            
+            {onCreateChart && (
+              <Button
+                type="primary"
+                icon={<BarChartOutlined />}
+                onClick={onCreateChart}
+              >
+                创建图表{totalCount !== undefined && totalCount > 0 && ` (${totalCount}条数据)`}
+              </Button>
+            )}
+            
+            <Button
+              icon={<SaveOutlined />}
+              onClick={() => setSaveViewModalVisible(true)}
+            >
+              保存视图
+            </Button>
           </Space>
 
           <Space>
@@ -436,81 +543,99 @@ export const DataTable: React.FC<DataTableProps> = ({
               导出CSV
             </Button>
             <Dropdown
-              overlay={
-                <Menu style={{ maxWidth: 300 }}>
-                  <Menu.ItemGroup title="显示/隐藏列">
-                    <div style={{ padding: '8px 12px', maxHeight: 300, overflowY: 'auto' }}>
-                      <Checkbox
-                        checked={visibleColumns.length === fields.length}
-                        indeterminate={visibleColumns.length > 0 && visibleColumns.length < fields.length}
-                        onChange={(e) => {
-                          if (e.target.checked) {
-                            setVisibleColumns(fields.map(f => f.name));
-                          } else {
-                            setVisibleColumns([]);
-                          }
-                        }}
-                        style={{ marginBottom: 8, fontWeight: 'bold' }}
-                      >
-                        全选/取消全选
-                      </Checkbox>
-                      {columnOrder.map((fieldName, index) => {
-                        const field = fields.find(f => f.name === fieldName);
-                        if (!field) return null;
-                        return (
+              menu={{
+                items: [
+                  {
+                    key: 'columns',
+                    type: 'group',
+                    label: '显示/隐藏列',
+                    children: [
+                      {
+                        key: 'column-settings',
+                        label: (
                           <div 
-                            key={field.name} 
-                            style={{ 
-                              marginBottom: 4,
-                              display: 'flex',
-                              alignItems: 'center',
-                              gap: '8px',
-                              padding: '4px 0'
-                            }}
+                            style={{ padding: '8px 12px', maxHeight: 300, overflowY: 'auto', minWidth: 250 }}
+                            onClick={(e) => e.stopPropagation()}
                           >
-                            <InputNumber
-                              min={1}
-                              max={columnOrder.length}
-                              value={index + 1}
-                              onChange={(value) => {
-                                if (value === null) return;
-                                const newPosition = value - 1;
-                                if (newPosition >= 0 && newPosition < columnOrder.length && newPosition !== index) {
-                                  const newOrder = [...columnOrder];
-                                  const [removed] = newOrder.splice(index, 1);
-                                  newOrder.splice(newPosition, 0, removed);
-                                  setColumnOrder(newOrder);
+                            <Checkbox
+                              checked={visibleColumns.length === fields.length}
+                              indeterminate={visibleColumns.length > 0 && visibleColumns.length < fields.length}
+                              onChange={(e) => {
+                                e.stopPropagation();
+                                if (e.target.checked) {
+                                  setVisibleColumns(fields.map(f => f.name));
+                                } else {
+                                  setVisibleColumns([]);
                                 }
                               }}
                               onClick={(e) => e.stopPropagation()}
-                              size="small"
-                              style={{ width: '50px' }}
-                              title="输入序号调整顺序"
-                              controls={false}
-                            />
-                            <Checkbox
-                              checked={visibleColumns.includes(field.name)}
-                              onChange={(e) => {
-                                if (e.target.checked) {
-                                  setVisibleColumns([...visibleColumns, field.name]);
-                                } else {
-                                  setVisibleColumns(visibleColumns.filter(name => name !== field.name));
-                                }
-                              }}
-                              style={{ flex: 1 }}
+                              style={{ marginBottom: 8, fontWeight: 'bold' }}
                             >
-                              {field.label}
+                              全选/取消全选
                             </Checkbox>
+                            {columnOrder.map((fieldName, index) => {
+                              const field = fields.find(f => f.name === fieldName);
+                              if (!field) return null;
+                              return (
+                                <div 
+                                  key={field.name} 
+                                  style={{ 
+                                    marginBottom: 4,
+                                    display: 'flex',
+                                    alignItems: 'center',
+                                    gap: '8px',
+                                    padding: '4px 0'
+                                  }}
+                                  onClick={(e) => e.stopPropagation()}
+                                >
+                                  <InputNumber
+                                    min={1}
+                                    max={columnOrder.length}
+                                    value={index + 1}
+                                    onChange={(value) => {
+                                      if (value === null) return;
+                                      const newPosition = value - 1;
+                                      if (newPosition >= 0 && newPosition < columnOrder.length && newPosition !== index) {
+                                        const newOrder = [...columnOrder];
+                                        const [removed] = newOrder.splice(index, 1);
+                                        newOrder.splice(newPosition, 0, removed);
+                                        setColumnOrder(newOrder);
+                                      }
+                                    }}
+                                    onClick={(e) => e.stopPropagation()}
+                                    size="small"
+                                    style={{ width: '50px' }}
+                                    title="输入序号调整顺序"
+                                    controls={false}
+                                  />
+                                  <Checkbox
+                                    checked={visibleColumns.includes(field.name)}
+                                    onChange={(e) => {
+                                      e.stopPropagation();
+                                      if (e.target.checked) {
+                                        setVisibleColumns([...visibleColumns, field.name]);
+                                      } else {
+                                        setVisibleColumns(visibleColumns.filter(name => name !== field.name));
+                                      }
+                                    }}
+                                    onClick={(e) => e.stopPropagation()}
+                                    style={{ flex: 1 }}
+                                  >
+                                    {field.label}
+                                  </Checkbox>
+                                </div>
+                              );
+                            })}
                           </div>
-                        );
-                      })}
-                    </div>
-                  </Menu.ItemGroup>
-                  <Menu.Divider />
-                  <Menu.Item
-                    key="reset"
-                    onClick={() => {
-                      // 重置为标注中的设置
+                        ),
+                      },
+                    ],
+                  },
+                  { type: 'divider' },
+                  {
+                    key: 'reset',
+                    label: '重置为标注设置',
+                    onClick: () => {
                       const sortedFields = [...fields].sort((a: FieldInfo, b: FieldInfo) => {
                         const visibleA = a.annotation?.isVisible !== false;
                         const visibleB = b.annotation?.isVisible !== false;
@@ -532,12 +657,10 @@ export const DataTable: React.FC<DataTableProps> = ({
                       setColumnOrder(fieldNames);
                       setVisibleColumns(visibleFieldNames);
                       message.success('已重置为标注设置');
-                    }}
-                  >
-                    重置为标注设置
-                  </Menu.Item>
-                </Menu>
-              }
+                    },
+                  },
+                ],
+              }}
               trigger={['click']}
             >
               <Button icon={<SettingOutlined />}>
@@ -580,6 +703,40 @@ export const DataTable: React.FC<DataTableProps> = ({
         }}
         size="small"
       />
+
+      {/* 保存视图弹窗 */}
+      <Modal
+        title="保存视图"
+        open={saveViewModalVisible}
+        onOk={handleSaveView}
+        onCancel={() => {
+          setSaveViewModalVisible(false);
+          setViewName("");
+        }}
+        confirmLoading={savingView}
+        okText="保存"
+        cancelText="取消"
+      >
+        <div style={{ marginBottom: 16 }}>
+          <Text type="secondary">
+            保存当前的筛选条件、列设置、列排序和列宽度配置
+          </Text>
+        </div>
+        <Input
+          placeholder="请输入视图名称"
+          value={viewName}
+          onChange={(e) => setViewName(e.target.value)}
+          onPressEnter={handleSaveView}
+          maxLength={50}
+        />
+        {allFilters.length > 0 && (
+          <div style={{ marginTop: 12 }}>
+            <Text type="secondary" style={{ fontSize: 12 }}>
+              将保存 {allFilters.length} 个筛选条件
+            </Text>
+          </div>
+        )}
+      </Modal>
     </Card>
   );
 };

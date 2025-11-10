@@ -18,16 +18,19 @@ import {
   Select,
   DatePicker,
   InputNumber,
+  Popconfirm,
 } from "antd";
 import {
   FilterOutlined,
   ClearOutlined,
-  SearchOutlined,
   DownOutlined,
   UpOutlined,
   ReloadOutlined,
+  EyeOutlined,
+  DeleteOutlined,
 } from "@ant-design/icons";
-import { FilterCondition } from "./DataTable";
+import { FilterCondition, SortCondition } from "./DataTable";
+import { DataView } from "../../types/data-view";
 import { FieldInfo } from "../../types";
 import {
   FieldType,
@@ -64,6 +67,9 @@ interface DataFilterPanelProps {
   onApplyFilters: () => void;
   loading?: boolean;
   style?: React.CSSProperties;
+  savedViews?: DataView[];
+  onLoadView?: (view: DataView) => void;
+  onDeleteView?: (viewId: string) => void;
 }
 
 export const DataFilterPanel: React.FC<DataFilterPanelProps> = ({
@@ -74,6 +80,9 @@ export const DataFilterPanel: React.FC<DataFilterPanelProps> = ({
   onApplyFilters,
   loading = false,
   style,
+  savedViews = [],
+  onLoadView,
+  onDeleteView,
 }) => {
   const [fieldStats, setFieldStats] = useState<Record<string, FieldStats>>({});
   const [statsLoading, setStatsLoading] = useState(false);
@@ -82,6 +91,7 @@ export const DataFilterPanel: React.FC<DataFilterPanelProps> = ({
     Record<string, Array<{ value: any; count: number; label: string }>>
   >({});
   const [enumLoading, setEnumLoading] = useState<Record<string, boolean>>({});
+  const [selectedViewId, setSelectedViewId] = useState<string | null>(null);
 
   // 智能类型检测
   const detectFieldType = (field: FieldInfo, stats?: FieldStats): FieldType => {
@@ -548,12 +558,16 @@ export const DataFilterPanel: React.FC<DataFilterPanelProps> = ({
         loadEnumValues(field.name);
       }
 
+      // 如果没有筛选条件，默认使用 "in" 操作符
+      const effectiveOperator = currentFilter?.operator || "in";
+      const shouldShowValueSelect = effectiveOperator && !["is_null", "is_not_null"].includes(effectiveOperator);
+
       return (
         <Space direction="vertical" style={{ width: "100%" }}>
           <Select
             placeholder="选择操作符"
             style={{ width: "100%" }}
-            value={currentFilter?.operator}
+            value={effectiveOperator}
             onChange={operator => {
               if (operator === "is_null" || operator === "is_not_null") {
                 handleFieldFilterChange(field.name, {
@@ -565,49 +579,50 @@ export const DataFilterPanel: React.FC<DataFilterPanelProps> = ({
                 handleFieldFilterChange(field.name, {
                   field: field.name,
                   operator,
-                  value: undefined,
+                  value: operator === "in" ? [] : undefined,
                 });
               }
             }}
           >
-            <Option value="in">包含</Option>
+            <Option value="in">包含（多选）</Option>
             <Option value="eq">等于</Option>
             <Option value="ne">不等于</Option>
             <Option value="is_null">为空</Option>
             <Option value="is_not_null">不为空</Option>
           </Select>
 
-          {currentFilter?.operator &&
-            !["is_null", "is_not_null"].includes(currentFilter.operator) && (
-              <Select
-                mode={currentFilter.operator === "in" ? "multiple" : undefined}
-                placeholder="选择枚举值"
-                style={{ width: "100%" }}
-                value={currentFilter.value}
-                onChange={value => {
-                  handleFieldFilterChange(field.name, {
-                    ...currentFilter,
-                    value,
-                  });
-                }}
-                loading={fieldEnumLoading}
-                showSearch
-                filterOption={(input, option) =>
-                  String(option?.children || "")
-                    .toLowerCase()
-                    .includes(input.toLowerCase())
-                }
-                maxTagCount={3}
-              >
-                {fieldEnumValues.map((item, index) => (
-                  <Option key={index} value={item.value}>
-                    <Space>
-                      <span>{item.label}</span>
-                      <Tag>{item.count}</Tag>
-                    </Space>
-                  </Option>
-                ))}
-              </Select>
+          {shouldShowValueSelect && (
+            <Select
+              mode={effectiveOperator === "in" ? "multiple" : undefined}
+              placeholder={effectiveOperator === "in" ? "选择多个枚举值" : "选择枚举值"}
+              style={{ width: "100%" }}
+              value={currentFilter?.value}
+              onChange={value => {
+                handleFieldFilterChange(field.name, {
+                  field: field.name,
+                  operator: effectiveOperator,
+                  value,
+                });
+              }}
+              loading={fieldEnumLoading}
+              showSearch
+              filterOption={(input, option) =>
+                String(option?.children || "")
+                  .toLowerCase()
+                  .includes(input.toLowerCase())
+              }
+              maxTagCount={3}
+              maxTagPlaceholder={(omittedValues) => `+${omittedValues.length} 项`}
+            >
+              {fieldEnumValues.map((item, index) => (
+                <Option key={index} value={item.value}>
+                  <Space>
+                    <span>{item.label}</span>
+                    <Tag>{item.count}</Tag>
+                  </Space>
+                </Option>
+              ))}
+            </Select>
             )}
         </Space>
       );
@@ -660,78 +675,155 @@ export const DataFilterPanel: React.FC<DataFilterPanelProps> = ({
     );
   };
 
+  // 加载视图
+  const handleLoadView = (view: DataView) => {
+    setSelectedViewId(view.id);
+    onLoadView?.(view);
+    message.success(`已加载视图: ${view.name}`);
+  };
+
+  // 删除视图
+  const handleDeleteView = async (viewId: string) => {
+    try {
+      const response = await api.delete(`/data-analysis/view/${viewId}`);
+      if (response.data.success) {
+        message.success("视图已删除");
+        onDeleteView?.(viewId);
+        if (selectedViewId === viewId) {
+          setSelectedViewId(null);
+        }
+      }
+    } catch (error) {
+      console.error("删除视图失败:", error);
+      message.error("删除视图失败");
+    }
+  };
+
   return (
-    <Card
-      style={{
-        marginBottom: 16,
-        borderRadius: 8,
-        boxShadow: "0 2px 8px rgba(0, 0, 0, 0.06)",
-        ...style,
-      }}
-    >
-      {/* 筛选面板头部 */}
-      <div
+    <>
+      {/* 已保存的视图列表 */}
+      {savedViews.length > 0 && (
+        <Card
+          style={{
+            marginBottom: 16,
+            borderRadius: 8,
+            boxShadow: "0 2px 8px rgba(0, 0, 0, 0.06)",
+          }}
+        >
+          <div style={{ marginBottom: 12 }}>
+            <Space>
+              <EyeOutlined style={{ fontSize: 16, color: "#52c41a" }} />
+              <Title level={5} style={{ margin: 0 }}>
+                已保存的视图
+              </Title>
+              <Tag color="green">{savedViews.length} 个视图</Tag>
+            </Space>
+          </div>
+          <Space wrap size={[8, 8]}>
+            {savedViews.map((view) => (
+              <Tag
+                key={view.id}
+                color={selectedViewId === view.id ? "blue" : "default"}
+                style={{
+                  cursor: "pointer",
+                  padding: "4px 12px",
+                  fontSize: 13,
+                  display: "flex",
+                  alignItems: "center",
+                  gap: 4,
+                }}
+                onClick={() => handleLoadView(view)}
+              >
+                <span>{view.name}</span>
+                {view.filters && view.filters.length > 0 && (
+                  <Badge
+                    count={view.filters.length}
+                    size="small"
+                    style={{ backgroundColor: "#1890ff" }}
+                  />
+                )}
+                <Popconfirm
+                  title="确定删除此视图？"
+                  onConfirm={(e) => {
+                    e?.stopPropagation();
+                    handleDeleteView(view.id);
+                  }}
+                  okText="删除"
+                  cancelText="取消"
+                  onCancel={(e) => e?.stopPropagation()}
+                >
+                  <DeleteOutlined
+                    style={{ marginLeft: 4, color: "#ff4d4f" }}
+                    onClick={(e) => e.stopPropagation()}
+                  />
+                </Popconfirm>
+              </Tag>
+            ))}
+          </Space>
+        </Card>
+      )}
+
+      <Card
         style={{
-          display: "flex",
-          justifyContent: "space-between",
-          alignItems: "center",
-          marginBottom: expanded ? 16 : 0,
+          marginBottom: 16,
+          borderRadius: 8,
+          boxShadow: "0 2px 8px rgba(0, 0, 0, 0.06)",
+          ...style,
         }}
       >
-        <Space>
-          <Badge count={filters.length} showZero={false}>
-            <FilterOutlined style={{ fontSize: 16, color: "#1890ff" }} />
-          </Badge>
-          <Title level={5} style={{ margin: 0 }}>
-            数据筛选
-          </Title>
-          {filters.length > 0 && (
-            <Tag color="blue">{filters.length} 个筛选条件</Tag>
-          )}
-        </Space>
+        {/* 筛选面板头部 */}
+        <div
+          style={{
+            display: "flex",
+            justifyContent: "space-between",
+            alignItems: "center",
+            marginBottom: expanded ? 16 : 0,
+          }}
+        >
+          <Space>
+            <Badge count={filters.length} showZero={false}>
+              <FilterOutlined style={{ fontSize: 16, color: "#1890ff" }} />
+            </Badge>
+            <Title level={5} style={{ margin: 0 }}>
+              数据筛选
+            </Title>
+            {filters.length > 0 && (
+              <Tag color="blue">{filters.length} 个筛选条件</Tag>
+            )}
+          </Space>
 
-        <Space>
-          <Tooltip title="刷新字段统计">
+          <Space>
+            <Tooltip title="刷新字段统计">
+              <Button
+                type="text"
+                size="small"
+                icon={<ReloadOutlined />}
+                onClick={loadFieldStats}
+                loading={statsLoading}
+              />
+            </Tooltip>
+
+            {filters.length > 0 && (
+              <Button
+                type="text"
+                size="small"
+                icon={<ClearOutlined />}
+                onClick={clearAllFilters}
+              >
+                清除全部
+              </Button>
+            )}
+
             <Button
               type="text"
               size="small"
-              icon={<ReloadOutlined />}
-              onClick={loadFieldStats}
-              loading={statsLoading}
-            />
-          </Tooltip>
-
-          {filters.length > 0 && (
-            <Button
-              type="text"
-              size="small"
-              icon={<ClearOutlined />}
-              onClick={clearAllFilters}
+              icon={expanded ? <UpOutlined /> : <DownOutlined />}
+              onClick={() => setExpanded(!expanded)}
             >
-              清除全部
+              {expanded ? "收起" : "展开"}
             </Button>
-          )}
-
-          {/* <Button
-            type="primary"
-            size="small"
-            icon={<SearchOutlined />}
-            onClick={onApplyFilters}
-            loading={loading}
-          >
-            应用筛选
-          </Button> */}
-
-          <Button
-            type="text"
-            size="small"
-            icon={expanded ? <UpOutlined /> : <DownOutlined />}
-            onClick={() => setExpanded(!expanded)}
-          >
-            {expanded ? "收起" : "展开"}
-          </Button>
-        </Space>
-      </div>
+          </Space>
+        </div>
 
       {/* 筛选条件摘要（收起状态下显示） */}
       {!expanded && filters.length > 0 && (
@@ -897,6 +989,7 @@ export const DataFilterPanel: React.FC<DataFilterPanelProps> = ({
           </Spin>
         </>
       )}
-    </Card>
+      </Card>
+    </>
   );
 };

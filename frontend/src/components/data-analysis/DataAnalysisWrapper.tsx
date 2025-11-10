@@ -10,17 +10,14 @@ import {
   Modal,
 } from "antd";
 import {
-  BarChartOutlined,
   TableOutlined,
-  DownloadOutlined,
   SettingOutlined,
-  PlusOutlined,
   FolderOutlined,
-  ClearOutlined,
   FullscreenOutlined,
   FullscreenExitOutlined,
 } from "@ant-design/icons";
-import { DataTable, FilterCondition } from "./DataTable";
+import { DataTable, FilterCondition, SortCondition } from "./DataTable";
+import { DataView } from "../../types/data-view";
 import { ChartContainer, ChartData, ChartConfig } from "./ChartContainer";
 import { ChartConfigModal } from "./ChartConfigModal";
 import { ChartManagement } from "./ChartManagement";
@@ -51,7 +48,6 @@ interface DataAnalysisWrapperProps {
 
 export const DataAnalysisWrapper: React.FC<DataAnalysisWrapperProps> = ({
   sessionId,
-  onBack,
   onSettings,
 }) => {
   const [activeTab, setActiveTab] = useState<"table" | "management">("table");
@@ -64,7 +60,6 @@ export const DataAnalysisWrapper: React.FC<DataAnalysisWrapperProps> = ({
     useState<ChartConfig | null>(null);
   const [filteredData, setFilteredData] = useState<any[]>([]);
   const [totalFilteredCount, setTotalFilteredCount] = useState(0);
-  const [selectedRows, setSelectedRows] = useState<any[]>([]);
   const [filters, setFilters] = useState<FilterCondition[]>([]);
   const [tableLoading, setTableLoading] = useState(false);
 
@@ -72,10 +67,19 @@ export const DataAnalysisWrapper: React.FC<DataAnalysisWrapperProps> = ({
 
   const [editingChart, setEditingChart] = useState<SavedChart | null>(null);
 
+  // 视图管理状态
+  const [savedViews, setSavedViews] = useState<DataView[]>([]);
+  const [visibleColumns, setVisibleColumns] = useState<string[]>([]);
+  const [columnOrder, setColumnOrder] = useState<string[]>([]);
+  const [columnWidths, setColumnWidths] = useState<Record<string, number>>({});
+  const [sorts, setSorts] = useState<SortCondition[]>([]);
+  const [viewPageSize, setViewPageSize] = useState<number | undefined>();
+
   useEffect(() => {
     if (sessionId) {
       loadFields();
       loadSavedCharts();
+      loadSavedViews();
     }
   }, [sessionId]);
 
@@ -113,6 +117,17 @@ export const DataAnalysisWrapper: React.FC<DataAnalysisWrapperProps> = ({
       }
     } catch (error) {
       console.error("Failed to load saved charts:", error);
+    }
+  };
+
+  const loadSavedViews = async () => {
+    try {
+      const response = await api.get(`/data-analysis/view/list/${sessionId}`);
+      if (response.data.success) {
+        setSavedViews(response.data.views || []);
+      }
+    } catch (error) {
+      console.error("Failed to load saved views:", error);
     }
   };
 
@@ -201,6 +216,47 @@ export const DataAnalysisWrapper: React.FC<DataAnalysisWrapperProps> = ({
     // DataTable 组件会通过 useEffect 监听 filters 变化并重新加载数据
   };
 
+  // 加载视图
+  const handleLoadView = (view: DataView) => {
+    // 应用视图中的筛选条件
+    if (view.filters) {
+      setFilters(view.filters);
+    }
+    
+    // 应用视图中的排序
+    if (view.sorts) {
+      setSorts(view.sorts);
+    }
+    
+    // 应用视图中的列设置
+    if (view.visibleColumns) {
+      setVisibleColumns(view.visibleColumns);
+    }
+    
+    if (view.columnOrder) {
+      setColumnOrder(view.columnOrder);
+    }
+    
+    if (view.columnWidths) {
+      setColumnWidths(view.columnWidths);
+    }
+    
+    // 应用视图中的分页设置
+    if (view.pageSize) {
+      setViewPageSize(view.pageSize);
+    }
+  };
+
+  // 删除视图后刷新列表
+  const handleDeleteView = (viewId: string) => {
+    setSavedViews(savedViews.filter(v => v.id !== viewId));
+  };
+
+  // 视图列表更新
+  const handleViewsChange = async () => {
+    await loadSavedViews();
+  };
+
   return (
     <div className="data-analysis-wrapper">
       <Card
@@ -263,22 +319,6 @@ export const DataAnalysisWrapper: React.FC<DataAnalysisWrapperProps> = ({
             >
               图表管理
             </Button>
-            <Button
-              type="primary"
-              ghost
-              icon={<PlusOutlined />}
-              onClick={() => {
-                if (totalFilteredCount === 0) {
-                  message.warning("请先在表格视图中筛选数据，然后再创建图表");
-                  setActiveTab("table");
-                } else {
-                  setChartConfigVisible(true);
-                }
-              }}
-            >
-              创建图表{" "}
-              {totalFilteredCount > 0 && `(${totalFilteredCount}条数据)`}
-            </Button>
 
             {onSettings && (
               <Button icon={<SettingOutlined />} onClick={onSettings}>
@@ -302,6 +342,9 @@ export const DataAnalysisWrapper: React.FC<DataAnalysisWrapperProps> = ({
             onFiltersChange={setFilters}
             onApplyFilters={handleApplyFilters}
             loading={tableLoading}
+            savedViews={savedViews}
+            onLoadView={handleLoadView}
+            onDeleteView={handleDeleteView}
           />
 
           {/* 数据表格 */}
@@ -313,8 +356,24 @@ export const DataAnalysisWrapper: React.FC<DataAnalysisWrapperProps> = ({
             defaultPageSize={20}
             filters={filters}
             onDataChange={handleDataChange}
-            onRowSelect={setSelectedRows}
+            onRowSelect={(rows) => {
+              // 处理行选择
+            }}
             onFiltersChange={setFilters}
+            onCreateChart={() => {
+              if (totalFilteredCount === 0) {
+                message.warning("请先筛选数据，然后再创建图表");
+              } else {
+                setChartConfigVisible(true);
+              }
+            }}
+            totalCount={totalFilteredCount}
+            onViewsChange={handleViewsChange}
+            initialVisibleColumns={visibleColumns}
+            initialColumnOrder={columnOrder}
+            initialColumnWidths={columnWidths}
+            initialSorts={sorts}
+            initialPageSize={viewPageSize}
           />
         </>
       ) : (

@@ -9,6 +9,7 @@ import {
   User,
   MarketSession,
 } from '../entities';
+import { DataView } from '../entities/data-view.entity';
 
 @Injectable()
 export class DatabaseConfig implements TypeOrmOptionsFactory {
@@ -28,6 +29,7 @@ export class DatabaseConfig implements TypeOrmOptionsFactory {
         ChartConfig,
         User,
         MarketSession,
+        DataView,
       ],
       synchronize: false,
       logging: process.env.NODE_ENV === 'development',
