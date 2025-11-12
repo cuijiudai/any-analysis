@@ -111,6 +111,7 @@ export interface DataTableProps {
   onRowSelect?: (selectedRows: any[]) => void;
   onDataChange?: (data: any[], total?: number) => void;
   onFiltersChange?: (filters: FilterCondition[]) => void;
+  onSortsChange?: (sorts: SortCondition[]) => void;
   onCreateChart?: () => void;
   totalCount?: number;
   onViewsChange?: () => void;
@@ -132,6 +133,7 @@ export const DataTable: React.FC<DataTableProps> = ({
   onRowSelect,
   onDataChange,
   onFiltersChange,
+  onSortsChange,
   onCreateChart,
   totalCount,
   onViewsChange,
@@ -299,6 +301,10 @@ export const DataTable: React.FC<DataTableProps> = ({
       }
     }
     setSorts(newSorts);
+    // 通知父组件排序变化
+    if (onSortsChange) {
+      onSortsChange(newSorts);
+    }
   };
 
   // 清除所有筛选

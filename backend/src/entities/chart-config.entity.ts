@@ -85,6 +85,9 @@ export class ChartConfig {
   @Column({ type: 'varchar', length: 255, nullable: true })
   title: string | null;
 
+  @Column({ name: 'sort_by', type: 'varchar', length: 20, nullable: true })
+  sortBy: string | null;
+
   @CreateDateColumn({ name: 'created_at' })
   createdAt: Date;
 

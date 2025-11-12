@@ -701,67 +701,7 @@ export const DataFilterPanel: React.FC<DataFilterPanelProps> = ({
 
   return (
     <>
-      {/* 已保存的视图列表 */}
-      {savedViews.length > 0 && (
-        <Card
-          style={{
-            marginBottom: 16,
-            borderRadius: 8,
-            boxShadow: "0 2px 8px rgba(0, 0, 0, 0.06)",
-          }}
-        >
-          <div style={{ marginBottom: 12 }}>
-            <Space>
-              <EyeOutlined style={{ fontSize: 16, color: "#52c41a" }} />
-              <Title level={5} style={{ margin: 0 }}>
-                已保存的视图
-              </Title>
-              <Tag color="green">{savedViews.length} 个视图</Tag>
-            </Space>
-          </div>
-          <Space wrap size={[8, 8]}>
-            {savedViews.map((view) => (
-              <Tag
-                key={view.id}
-                color={selectedViewId === view.id ? "blue" : "default"}
-                style={{
-                  cursor: "pointer",
-                  padding: "4px 12px",
-                  fontSize: 13,
-                  display: "flex",
-                  alignItems: "center",
-                  gap: 4,
-                }}
-                onClick={() => handleLoadView(view)}
-              >
-                <span>{view.name}</span>
-                {view.filters && view.filters.length > 0 && (
-                  <Badge
-                    count={view.filters.length}
-                    size="small"
-                    style={{ backgroundColor: "#1890ff" }}
-                  />
-                )}
-                <Popconfirm
-                  title="确定删除此视图？"
-                  onConfirm={(e) => {
-                    e?.stopPropagation();
-                    handleDeleteView(view.id);
-                  }}
-                  okText="删除"
-                  cancelText="取消"
-                  onCancel={(e) => e?.stopPropagation()}
-                >
-                  <DeleteOutlined
-                    style={{ marginLeft: 4, color: "#ff4d4f" }}
-                    onClick={(e) => e.stopPropagation()}
-                  />
-                </Popconfirm>
-              </Tag>
-            ))}
-          </Space>
-        </Card>
-      )}
+    
 
       <Card
         style={{
@@ -990,6 +930,67 @@ export const DataFilterPanel: React.FC<DataFilterPanelProps> = ({
         </>
       )}
       </Card>
+        {/* 已保存的视图列表 */}
+      {savedViews.length > 0 && (
+        <Card
+          style={{
+            marginBottom: 16,
+            borderRadius: 8,
+            boxShadow: "0 2px 8px rgba(0, 0, 0, 0.06)",
+          }}
+        >
+          <div style={{ marginBottom: 12 }}>
+            <Space>
+              <EyeOutlined style={{ fontSize: 16, color: "#52c41a" }} />
+              <Title level={5} style={{ margin: 0 }}>
+                已保存的视图
+              </Title>
+              <Tag color="green">{savedViews.length} 个视图</Tag>
+            </Space>
+          </div>
+          <Space wrap size={[8, 8]}>
+            {savedViews.map((view) => (
+              <Tag
+                key={view.id}
+                color={selectedViewId === view.id ? "blue" : "default"}
+                style={{
+                  cursor: "pointer",
+                  padding: "4px 12px",
+                  fontSize: 13,
+                  display: "flex",
+                  alignItems: "center",
+                  gap: 4,
+                }}
+                onClick={() => handleLoadView(view)}
+              >
+                <span>{view.name}</span>
+                {view.filters && view.filters.length > 0 && (
+                  <Badge
+                    count={view.filters.length}
+                    size="small"
+                    style={{ backgroundColor: "#1890ff" }}
+                  />
+                )}
+                <Popconfirm
+                  title="确定删除此视图？"
+                  onConfirm={(e) => {
+                    e?.stopPropagation();
+                    handleDeleteView(view.id);
+                  }}
+                  okText="删除"
+                  cancelText="取消"
+                  onCancel={(e) => e?.stopPropagation()}
+                >
+                  <DeleteOutlined
+                    style={{ marginLeft: 4, color: "#ff4d4f" }}
+                    onClick={(e) => e.stopPropagation()}
+                  />
+                </Popconfirm>
+              </Tag>
+            ))}
+          </Space>
+        </Card>
+      )}
     </>
   );
 };

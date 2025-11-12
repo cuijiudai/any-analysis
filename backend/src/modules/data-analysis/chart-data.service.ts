@@ -1,4 +1,4 @@
-import { Injectable, NotFoundException, BadRequestException } from '@nestjs/common';
+import { Injectable, NotFoundException, BadRequestException, Logger } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository, DataSource } from 'typeorm';
 import { DataSession, SessionStatus } from '../../entities/data-session.entity';
@@ -24,7 +24,7 @@ export interface ChartTemplate {
 
 @Injectable()
 export class ChartDataService {
-
+  private readonly logger = new Logger(ChartDataService.name);
 
   // 预定义的图表模板
   private readonly chartTemplates: ChartTemplate[] = [
@@ -106,7 +106,10 @@ export class ChartDataService {
    * 生成优化的图表数据
    */
   async generateOptimizedChartData(config: ChartConfigDto): Promise<ChartData> {
-    const { sessionId, chartType, xAxis, yAxis, aggregation, filters, title } = config;
+    const { sessionId, chartType, xAxis, yAxis, aggregation, filters, sorts, sortBy, title } = config;
+    
+    // 调试日志
+    this.logger.debug(`生成图表 - 筛选条件: ${JSON.stringify(filters)}, 排序条件: ${JSON.stringify(sorts)}, sortBy: ${sortBy}`);
     
     // 获取会话信息
     const schema = await this.getSessionSchema(sessionId);
@@ -136,16 +139,16 @@ export class ChartDataService {
 
     switch (chartType) {
       case 'pie':
-        ({ data, totalRecords } = await this.generatePieChartData(queryBuilder, xAxis, yAxis, aggregation));
+        ({ data, totalRecords } = await this.generatePieChartData(queryBuilder, xAxis, yAxis, aggregation, sorts, sortBy));
         break;
       case 'line':
-        ({ data, totalRecords } = await this.generateLineChartData(queryBuilder, xAxis, yAxis, aggregation));
+        ({ data, totalRecords } = await this.generateLineChartData(queryBuilder, xAxis, yAxis, aggregation, sorts, sortBy));
         break;
       case 'bar':
-        ({ data, totalRecords } = await this.generateBarChartData(queryBuilder, xAxis, yAxis, aggregation));
+        ({ data, totalRecords } = await this.generateBarChartData(queryBuilder, xAxis, yAxis, aggregation, sorts, sortBy));
         break;
       case 'scatter':
-        ({ data, totalRecords } = await this.generateScatterChartData(queryBuilder, xAxis, yAxis));
+        ({ data, totalRecords } = await this.generateScatterChartData(queryBuilder, xAxis, yAxis, sorts));
         break;
       default:
         throw new BadRequestException(`不支持的图表类型: ${chartType}`);
@@ -169,16 +172,38 @@ export class ChartDataService {
     queryBuilder: any,
     xAxis: string,
     yAxis: string,
-    aggregation?: string
+    aggregation?: string,
+    sorts?: any[],
+    sortBy?: string
   ): Promise<{ data: ChartDataPoint[]; totalRecords: number }> {
     const aggFunction = this.getAggregationFunction(aggregation || 'count', yAxis);
     
     queryBuilder
       .select(`data.${xAxis}`, 'x')
       .addSelect(aggFunction, 'y')
-      .groupBy(`data.${xAxis}`)
-      .orderBy('y', 'DESC')
-      .limit(20); // 限制饼图分片数量
+      .groupBy(`data.${xAxis}`);
+    
+    // 应用排序：优先使用 sortBy，其次使用 sorts，最后使用默认排序
+    if (sortBy) {
+      if (sortBy === 'x_asc') {
+        queryBuilder.orderBy(`data.${xAxis}`, 'ASC');
+      } else if (sortBy === 'x_desc') {
+        queryBuilder.orderBy(`data.${xAxis}`, 'DESC');
+      } else if (sortBy === 'y_asc') {
+        queryBuilder.orderBy('y', 'ASC');
+      } else if (sortBy === 'y_desc') {
+        queryBuilder.orderBy('y', 'DESC');
+      }
+    } else {
+      const xAxisSort = sorts?.find(s => s.field === xAxis);
+      if (xAxisSort) {
+        queryBuilder.orderBy(`data.${xAxis}`, xAxisSort.direction);
+      } else {
+        queryBuilder.orderBy('y', 'DESC');
+      }
+    }
+    
+    queryBuilder.limit(20); // 限制饼图分片数量
 
     const rawData = await queryBuilder.getRawMany();
     const total = rawData.reduce((sum: number, row: any) => sum + parseFloat(row.y || 0), 0);
@@ -205,16 +230,80 @@ export class ChartDataService {
     queryBuilder: any,
     xAxis: string,
     yAxis: string,
-    aggregation?: string
+    aggregation?: string,
+    sorts?: any[],
+    sortBy?: string
   ): Promise<{ data: ChartDataPoint[]; totalRecords: number }> {
+    // 如果聚合方式为 none，使用原始数据
+    if (aggregation === 'none') {
+      queryBuilder
+        .select(`data.${xAxis}`, 'x')
+        .addSelect(`data.${yAxis}`, 'y');
+      
+      // 应用排序
+      if (sortBy) {
+        if (sortBy === 'x_asc') {
+          queryBuilder.orderBy(`data.${xAxis}`, 'ASC');
+        } else if (sortBy === 'x_desc') {
+          queryBuilder.orderBy(`data.${xAxis}`, 'DESC');
+        } else if (sortBy === 'y_asc') {
+          queryBuilder.orderBy(`data.${yAxis}`, 'ASC');
+        } else if (sortBy === 'y_desc') {
+          queryBuilder.orderBy(`data.${yAxis}`, 'DESC');
+        }
+      } else if (sorts && sorts.length > 0) {
+        sorts.forEach((sort, index) => {
+          if (index === 0) {
+            queryBuilder.orderBy(`data.${sort.field}`, sort.direction);
+          } else {
+            queryBuilder.addOrderBy(`data.${sort.field}`, sort.direction);
+          }
+        });
+      } else {
+        queryBuilder.orderBy(`data.${xAxis}`, 'ASC');
+      }
+      
+      queryBuilder.limit(500);
+      const rawData = await queryBuilder.getRawMany();
+      
+      const data: ChartDataPoint[] = rawData.map((row: any) => ({
+        x: row.x,
+        y: parseFloat(row.y) || 0,
+        label: String(row.x),
+      }));
+      
+      return { data, totalRecords: rawData.length };
+    }
+    
+    // 聚合模式
     const aggFunction = this.getAggregationFunction(aggregation || 'avg', yAxis);
     
     queryBuilder
       .select(`data.${xAxis}`, 'x')
       .addSelect(aggFunction, 'y')
-      .groupBy(`data.${xAxis}`)
-      .orderBy(`data.${xAxis}`, 'ASC')
-      .limit(500); // 限制数据点数量
+      .groupBy(`data.${xAxis}`);
+    
+    // 应用排序：优先使用 sortBy，其次使用 sorts，最后使用默认排序
+    if (sortBy) {
+      if (sortBy === 'x_asc') {
+        queryBuilder.orderBy(`data.${xAxis}`, 'ASC');
+      } else if (sortBy === 'x_desc') {
+        queryBuilder.orderBy(`data.${xAxis}`, 'DESC');
+      } else if (sortBy === 'y_asc') {
+        queryBuilder.orderBy('y', 'ASC');
+      } else if (sortBy === 'y_desc') {
+        queryBuilder.orderBy('y', 'DESC');
+      }
+    } else {
+      const xAxisSort = sorts?.find(s => s.field === xAxis);
+      if (xAxisSort) {
+        queryBuilder.orderBy(`data.${xAxis}`, xAxisSort.direction);
+      } else {
+        queryBuilder.orderBy(`data.${xAxis}`, 'ASC');
+      }
+    }
+    
+    queryBuilder.limit(500); // 限制数据点数量
 
     const rawData = await queryBuilder.getRawMany();
 
@@ -234,16 +323,90 @@ export class ChartDataService {
     queryBuilder: any,
     xAxis: string,
     yAxis: string,
-    aggregation?: string
+    aggregation?: string,
+    sorts?: any[],
+    sortBy?: string
   ): Promise<{ data: ChartDataPoint[]; totalRecords: number }> {
+    this.logger.debug(`柱状图 - aggregation: ${aggregation}, sortBy: ${sortBy}`);
+    
+    // 如果聚合方式为 none，使用原始数据
+    if (aggregation === 'none') {
+      queryBuilder
+        .select(`data.${xAxis}`, 'x')
+        .addSelect(`data.${yAxis}`, 'y');
+      
+      // 应用排序
+      if (sortBy) {
+        if (sortBy === 'x_asc') {
+          queryBuilder.orderBy(`data.${xAxis}`, 'ASC');
+        } else if (sortBy === 'x_desc') {
+          queryBuilder.orderBy(`data.${xAxis}`, 'DESC');
+        } else if (sortBy === 'y_asc') {
+          queryBuilder.orderBy(`data.${yAxis}`, 'ASC');
+        } else if (sortBy === 'y_desc') {
+          queryBuilder.orderBy(`data.${yAxis}`, 'DESC');
+        }
+      } else if (sorts && sorts.length > 0) {
+        sorts.forEach((sort, index) => {
+          if (index === 0) {
+            queryBuilder.orderBy(`data.${sort.field}`, sort.direction);
+          } else {
+            queryBuilder.addOrderBy(`data.${sort.field}`, sort.direction);
+          }
+        });
+      } else {
+        queryBuilder.orderBy(`data.${xAxis}`, 'ASC');
+      }
+      
+      queryBuilder.limit(500);
+      const rawData = await queryBuilder.getRawMany();
+      
+      const data: ChartDataPoint[] = rawData.map((row: any) => ({
+        x: row.x,
+        y: parseFloat(row.y) || 0,
+        label: String(row.x),
+      }));
+      
+      return { data, totalRecords: rawData.length };
+    }
+    
+    // 聚合模式
     const aggFunction = this.getAggregationFunction(aggregation || 'sum', yAxis);
     
     queryBuilder
       .select(`data.${xAxis}`, 'x')
       .addSelect(aggFunction, 'y')
-      .groupBy(`data.${xAxis}`)
-      .orderBy('y', 'DESC')
-      .limit(50); // 限制柱状图数量
+      .groupBy(`data.${xAxis}`);
+    
+    // 应用排序：优先使用 sortBy，其次使用 sorts，最后使用默认排序
+    this.logger.debug(`柱状图排序 - xAxis: ${xAxis}, sorts: ${JSON.stringify(sorts)}, sortBy: ${sortBy}`);
+    
+    if (sortBy) {
+      if (sortBy === 'x_asc') {
+        queryBuilder.orderBy(`data.${xAxis}`, 'ASC');
+        this.logger.debug(`应用 sortBy: ${xAxis} ASC`);
+      } else if (sortBy === 'x_desc') {
+        queryBuilder.orderBy(`data.${xAxis}`, 'DESC');
+        this.logger.debug(`应用 sortBy: ${xAxis} DESC`);
+      } else if (sortBy === 'y_asc') {
+        queryBuilder.orderBy('y', 'ASC');
+        this.logger.debug(`应用 sortBy: y ASC`);
+      } else if (sortBy === 'y_desc') {
+        queryBuilder.orderBy('y', 'DESC');
+        this.logger.debug(`应用 sortBy: y DESC`);
+      }
+    } else {
+      const xAxisSort = sorts?.find(s => s.field === xAxis);
+      if (xAxisSort) {
+        queryBuilder.orderBy(`data.${xAxis}`, xAxisSort.direction);
+        this.logger.debug(`应用用户排序: ${xAxis} ${xAxisSort.direction}`);
+      } else {
+        queryBuilder.orderBy(`data.${xAxis}`, 'ASC');
+        this.logger.debug(`应用默认排序: ${xAxis} ASC`);
+      }
+    }
+    
+    queryBuilder.limit(50); // 限制柱状图数量
 
     const rawData = await queryBuilder.getRawMany();
 
@@ -262,15 +425,29 @@ export class ChartDataService {
   private async generateScatterChartData(
     queryBuilder: any,
     xAxis: string,
-    yAxis: string
+    yAxis: string,
+    sorts?: any[]
   ): Promise<{ data: ChartDataPoint[]; totalRecords: number }> {
     queryBuilder
       .select(`data.${xAxis}`, 'x')
       .addSelect(`data.${yAxis}`, 'y')
       .where(`data.${xAxis} IS NOT NULL`)
-      .andWhere(`data.${yAxis} IS NOT NULL`)
-      .orderBy('RAND()')
-      .limit(1000); // 散点图采样
+      .andWhere(`data.${yAxis} IS NOT NULL`);
+    
+    // 应用排序：如果有排序条件，使用排序；否则随机采样
+    if (sorts && sorts.length > 0) {
+      sorts.forEach((sort, index) => {
+        if (index === 0) {
+          queryBuilder.orderBy(`data.${sort.field}`, sort.direction);
+        } else {
+          queryBuilder.addOrderBy(`data.${sort.field}`, sort.direction);
+        }
+      });
+    } else {
+      queryBuilder.orderBy('RAND()');
+    }
+    
+    queryBuilder.limit(1000); // 散点图采样
 
     const rawData = await queryBuilder.getRawMany();
 
@@ -365,6 +542,8 @@ export class ChartDataService {
    * 保存图表配置
    */
   async saveChartConfig(config: Partial<ChartConfig> & { sessionId: string }): Promise<ChartConfig> {
+    this.logger.debug(`保存图表配置 - filters: ${JSON.stringify(config.filters)}`);
+    
     const chartConfig = this.chartConfigRepository.create({
       ...config,
       createdAt: new Date(),
@@ -372,6 +551,7 @@ export class ChartDataService {
     });
 
     const savedConfig = await this.chartConfigRepository.save(chartConfig);
+    this.logger.debug(`已保存图表配置 - ID: ${savedConfig.id}, filters: ${JSON.stringify(savedConfig.filters)}`);
     
     // 更新会话状态为已分析
     try {
@@ -545,8 +725,10 @@ export class ChartDataService {
           queryBuilder.andWhere(`${fieldPath} LIKE :${paramName}`, { [paramName]: `%${value}%` });
           break;
         case 'in':
-          if (values && values.length > 0) {
-            queryBuilder.andWhere(`${fieldPath} IN (:...${paramName})`, { [paramName]: values });
+          // 支持 values 字段或 value 字段（当它是数组时）
+          const inValues = values || (Array.isArray(value) ? value : [value]);
+          if (inValues && inValues.length > 0) {
+            queryBuilder.andWhere(`${fieldPath} IN (:...${paramName})`, { [paramName]: inValues });
           }
           break;
         case 'between':

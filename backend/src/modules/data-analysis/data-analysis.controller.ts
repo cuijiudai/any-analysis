@@ -1,4 +1,4 @@
-import { Controller, Get, Post, Put, Delete, Query, Param, Body, HttpCode, HttpStatus } from '@nestjs/common';
+import { Controller, Get, Post, Put, Delete, Query, Param, Body, HttpCode, HttpStatus, Logger } from '@nestjs/common';
 import { IsString, IsOptional, IsNumber, IsArray, Min, Max } from 'class-validator';
 import { Type } from 'class-transformer';
 import { DataAnalysisService, FilterCondition, SortCondition, QueryOptions, ChartConfigDto } from './data-analysis.service';
@@ -85,6 +85,14 @@ export class GenerateChartDto {
   filters?: FilterCondition[];
 
   @IsOptional()
+  @IsArray()
+  sorts?: SortCondition[];
+
+  @IsOptional()
+  @IsString()
+  sortBy?: 'x_asc' | 'x_desc' | 'y_asc' | 'y_desc';
+
+  @IsOptional()
   @IsString()
   title?: string;
 
@@ -102,6 +110,8 @@ export class GenerateChartDto {
 
 @Controller('data-analysis')
 export class DataAnalysisController {
+  private readonly logger = new Logger(DataAnalysisController.name);
+
   constructor(
     private readonly dataAnalysisService: DataAnalysisService,
     private readonly chartDataService: ChartDataService,
@@ -440,6 +450,8 @@ export class DataAnalysisController {
       aggregation: dto.aggregation as any,
       groupBy: dto.groupBy,
       filters: dto.filters,
+      sorts: dto.sorts,
+      sortBy: dto.sortBy,
       title: dto.title,
       colorScheme: dto.colorScheme,
       showLegend: dto.showLegend,
@@ -482,6 +494,7 @@ export class DataAnalysisController {
       yAxis: dto.yAxis,
       aggregation: dto.aggregation as AggregationType,
       filters: dto.filters,
+      sortBy: dto.sortBy,
       title: dto.title,
     };
 
@@ -528,14 +541,17 @@ export class DataAnalysisController {
     @Param('chartId') chartId: string,
     @Body() dto: Partial<GenerateChartDto> & { name?: string }
   ) {
-    const updates = {
-      name: dto.name,
-      chartType: dto.chartType as ChartType,
-      xAxis: dto.xAxis,
-      yAxis: dto.yAxis,
-      aggregation: dto.aggregation as AggregationType,
-      title: dto.title,
-    };
+    // 只包含实际提供的字段
+    const updates: any = {};
+    
+    if (dto.name !== undefined) updates.name = dto.name;
+    if (dto.chartType !== undefined) updates.chartType = dto.chartType as ChartType;
+    if (dto.xAxis !== undefined) updates.xAxis = dto.xAxis;
+    if (dto.yAxis !== undefined) updates.yAxis = dto.yAxis;
+    if (dto.xAxisAggregation !== undefined) updates.xAxisAggregation = dto.xAxisAggregation;
+    if (dto.aggregation !== undefined) updates.aggregation = dto.aggregation as AggregationType;
+    if (dto.sortBy !== undefined) updates.sortBy = dto.sortBy;
+    if (dto.title !== undefined) updates.title = dto.title;
 
     const updatedConfig = await this.chartDataService.updateChartConfig(chartId, updates);
     
@@ -561,6 +577,8 @@ export class DataAnalysisController {
       };
     }
 
+    this.logger.debug(`加载图表 ${chartId} - filters: ${JSON.stringify(chart.filters)}`);
+
     // 根据配置生成图表数据
     const config: ChartConfigDto = {
       sessionId: chart.sessionId,
@@ -570,6 +588,7 @@ export class DataAnalysisController {
       xAxisAggregation: chart.xAxisAggregation,
       aggregation: chart.aggregation as any,
       filters: chart.filters,
+      sortBy: chart.sortBy as any,
       title: chart.title || chart.name,
     };
 
@@ -687,6 +706,8 @@ export class DataAnalysisController {
       aggregation: dto.aggregation as any,
       groupBy: dto.groupBy,
       filters: dto.filters,
+      sorts: dto.sorts,
+      sortBy: dto.sortBy,
       title: dto.title,
       colorScheme: dto.colorScheme,
       showLegend: dto.showLegend,

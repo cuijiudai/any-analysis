@@ -66,6 +66,7 @@ export const DataAnalysisWrapper: React.FC<DataAnalysisWrapperProps> = ({
   const [chartLoading, setChartLoading] = useState(false);
 
   const [editingChart, setEditingChart] = useState<SavedChart | null>(null);
+  const [chartListKey, setChartListKey] = useState(0);
 
   // 视图管理状态
   const [savedViews, setSavedViews] = useState<DataView[]>([]);
@@ -109,16 +110,17 @@ export const DataAnalysisWrapper: React.FC<DataAnalysisWrapperProps> = ({
     }
   };
 
-  const loadSavedCharts = async () => {
+  const loadSavedCharts = useCallback(async () => {
     try {
       const response = await api.get(`/data-analysis/chart/saved/${sessionId}`);
       if (response.data.success) {
-        // Charts loaded successfully
+        // Trigger ChartManagement to reload by updating key
+        setChartListKey(prev => prev + 1);
       }
     } catch (error) {
       console.error("Failed to load saved charts:", error);
     }
-  };
+  }, [sessionId]);
 
   const loadSavedViews = async () => {
     try {
@@ -141,10 +143,11 @@ export const DataAnalysisWrapper: React.FC<DataAnalysisWrapperProps> = ({
 
     setChartLoading(true);
     try {
-      // 传递筛选条件而不是当前页数据
+      // 传递筛选条件和排序条件
       const chartConfig = {
         ...config,
         filters: filters.length > 0 ? filters : undefined,
+        sorts: sorts.length > 0 ? sorts : undefined,
       };
 
       const response = await api.post(
@@ -327,8 +330,6 @@ export const DataAnalysisWrapper: React.FC<DataAnalysisWrapperProps> = ({
             )}
           </Space>
         </div>
-
-        <Divider style={{ margin: "24px 0" }} />
       </Card>
 
       {/* 主要内容区域 */}
@@ -360,6 +361,7 @@ export const DataAnalysisWrapper: React.FC<DataAnalysisWrapperProps> = ({
               // 处理行选择
             }}
             onFiltersChange={setFilters}
+            onSortsChange={setSorts}
             onCreateChart={() => {
               if (totalFilteredCount === 0) {
                 message.warning("请先筛选数据，然后再创建图表");
@@ -378,6 +380,7 @@ export const DataAnalysisWrapper: React.FC<DataAnalysisWrapperProps> = ({
         </>
       ) : (
         <ChartManagement
+          key={chartListKey}
           sessionId={sessionId}
           onLoadChart={(chartData, config) => {
             setCurrentChart(chartData);
@@ -398,6 +401,7 @@ export const DataAnalysisWrapper: React.FC<DataAnalysisWrapperProps> = ({
         fields={fields}
         filteredData={filteredData}
         totalCount={totalFilteredCount}
+        filters={filters}
         editingChart={editingChart}
         onClose={() => {
           setChartConfigVisible(false);
@@ -405,6 +409,7 @@ export const DataAnalysisWrapper: React.FC<DataAnalysisWrapperProps> = ({
         }}
         onGenerate={handleGenerateChart}
         onSave={handleSaveChart}
+        onUpdate={loadSavedCharts}
       />
 
       {/* 图表查看模态框 */}

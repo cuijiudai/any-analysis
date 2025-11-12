@@ -77,6 +77,8 @@ export interface ChartConfigDto {
   aggregation?: AggregationType;
   groupBy?: string;
   filters?: FilterCondition[];
+  sorts?: SortCondition[];
+  sortBy?: 'x_asc' | 'x_desc' | 'y_asc' | 'y_desc';
   title?: string;
   colorScheme?: string[];
   showLegend?: boolean;
@@ -530,7 +532,7 @@ export class DataAnalysisService {
    * 生成图表数据
    */
   async generateChartData(config: ChartConfigDto): Promise<ChartData> {
-    const { sessionId, chartType, xAxis, yAxis, aggregation, filters, title } = config;
+    const { sessionId, chartType, xAxis, yAxis, aggregation, filters, sortBy, title } = config;
     
     // 验证会话和表结构
     const schema = await this.getSessionSchema(sessionId);
@@ -568,22 +570,58 @@ export class DataAnalysisService {
       queryBuilder
         .select(`data.${xAxis}`, 'x')
         .addSelect(aggFunction, 'y')
-        .groupBy(`data.${xAxis}`)
-        .orderBy('y', 'DESC');
-    } else if (aggregation) {
+        .groupBy(`data.${xAxis}`);
+      
+      // 应用排序
+      if (sortBy === 'x_asc') {
+        queryBuilder.orderBy(`data.${xAxis}`, 'ASC');
+      } else if (sortBy === 'x_desc') {
+        queryBuilder.orderBy(`data.${xAxis}`, 'DESC');
+      } else if (sortBy === 'y_asc') {
+        queryBuilder.orderBy('y', 'ASC');
+      } else if (sortBy === 'y_desc') {
+        queryBuilder.orderBy('y', 'DESC');
+      } else {
+        queryBuilder.orderBy('y', 'DESC'); // 默认按 y 降序
+      }
+    } else if (aggregation && aggregation !== 'none') {
       // 其他图表类型：按X轴分组，对Y轴进行聚合
       const aggFunction = this.getAggregationFunction(aggregation, yAxis);
       queryBuilder
         .select(`data.${xAxis}`, 'x')
         .addSelect(aggFunction, 'y')
-        .groupBy(`data.${xAxis}`)
-        .orderBy(`data.${xAxis}`, 'ASC');
+        .groupBy(`data.${xAxis}`);
+      
+      // 应用排序
+      if (sortBy === 'x_asc') {
+        queryBuilder.orderBy(`data.${xAxis}`, 'ASC');
+      } else if (sortBy === 'x_desc') {
+        queryBuilder.orderBy(`data.${xAxis}`, 'DESC');
+      } else if (sortBy === 'y_asc') {
+        queryBuilder.orderBy('y', 'ASC');
+      } else if (sortBy === 'y_desc') {
+        queryBuilder.orderBy('y', 'DESC');
+      } else {
+        queryBuilder.orderBy(`data.${xAxis}`, 'ASC'); // 默认按 x 升序
+      }
     } else {
       // 散点图或无聚合：直接选择X和Y轴数据
       queryBuilder
         .select(`data.${xAxis}`, 'x')
-        .addSelect(`data.${yAxis}`, 'y')
-        .orderBy(`data.${xAxis}`, 'ASC');
+        .addSelect(`data.${yAxis}`, 'y');
+      
+      // 应用排序
+      if (sortBy === 'x_asc') {
+        queryBuilder.orderBy(`data.${xAxis}`, 'ASC');
+      } else if (sortBy === 'x_desc') {
+        queryBuilder.orderBy(`data.${xAxis}`, 'DESC');
+      } else if (sortBy === 'y_asc') {
+        queryBuilder.orderBy(`data.${yAxis}`, 'ASC');
+      } else if (sortBy === 'y_desc') {
+        queryBuilder.orderBy(`data.${yAxis}`, 'DESC');
+      } else {
+        queryBuilder.orderBy(`data.${xAxis}`, 'ASC'); // 默认按 x 升序
+      }
     }
 
     // 应用筛选条件
@@ -592,7 +630,7 @@ export class DataAnalysisService {
     }
 
     // 限制数据点数量（避免图表过于复杂）
-    if (chartType === 'scatter' || !aggregation) {
+    if (chartType === 'scatter' || !aggregation || aggregation === 'none') {
       queryBuilder.limit(1000);
     }
 

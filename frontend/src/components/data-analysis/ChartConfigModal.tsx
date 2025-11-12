@@ -58,7 +58,9 @@ interface SavedChart {
   chartType: 'line' | 'bar' | 'pie' | 'scatter';
   xAxis: string;
   yAxis: string;
+  xAxisAggregation?: string;
   aggregation?: string;
+  sortBy?: string;
   title?: string;
   createdAt: string;
   updatedAt: string;
@@ -70,10 +72,12 @@ interface ChartConfigModalProps {
   fields: Field[];
   filteredData?: any[];
   totalCount?: number;
+  filters?: any[];
   editingChart?: SavedChart | null;
   onClose: () => void;
   onGenerate: (config: ChartConfig) => void;
   onSave?: (config: ChartConfig & { name: string }) => void;
+  onUpdate?: () => void;
 }
 
 export const ChartConfigModal: React.FC<ChartConfigModalProps> = ({
@@ -82,10 +86,12 @@ export const ChartConfigModal: React.FC<ChartConfigModalProps> = ({
   fields,
   filteredData = [],
   totalCount = 0,
+  filters = [],
   editingChart,
   onClose,
   onGenerate,
   onSave,
+  onUpdate,
 }) => {
   const [form] = Form.useForm();
   const [loading, setLoading] = useState(false);
@@ -104,6 +110,7 @@ export const ChartConfigModal: React.FC<ChartConfigModalProps> = ({
 
   // 聚合方式选项
   const aggregationOptions = [
+    { value: 'none', label: '原始值', description: '使用原始数据，不聚合' },
     { value: 'count', label: '计数', description: '统计记录数量' },
     { value: 'sum', label: '求和', description: '数值相加' },
     { value: 'avg', label: '平均值', description: '计算平均数' },
@@ -135,20 +142,26 @@ export const ChartConfigModal: React.FC<ChartConfigModalProps> = ({
 
 
   const handleChartTypeChange = (chartType: string) => {
+    // 只在聚合方式为空时设置默认值，避免覆盖用户的选择
+    const currentXAgg = form.getFieldValue('xAxisAggregation');
+    const currentYAgg = form.getFieldValue('yAxisAggregation');
+    
     if (chartType === 'pie') {
-      form.setFieldValue('xAxisAggregation', 'group');
-      form.setFieldValue('yAxisAggregation', 'count');
+      if (!currentXAgg) form.setFieldValue('xAxisAggregation', 'group');
+      if (!currentYAgg) form.setFieldValue('yAxisAggregation', 'count');
     } else if (chartType === 'bar' || chartType === 'line') {
-      form.setFieldValue('xAxisAggregation', 'group');
-      const yAxis = form.getFieldValue('yAxis');
-      if (yAxis && numericFields.some(f => f.name === yAxis)) {
-        form.setFieldValue('yAxisAggregation', 'sum');
-      } else {
-        form.setFieldValue('yAxisAggregation', 'count');
+      if (!currentXAgg) form.setFieldValue('xAxisAggregation', 'group');
+      if (!currentYAgg) {
+        const yAxis = form.getFieldValue('yAxis');
+        if (yAxis && numericFields.some(f => f.name === yAxis)) {
+          form.setFieldValue('yAxisAggregation', 'sum');
+        } else {
+          form.setFieldValue('yAxisAggregation', 'count');
+        }
       }
     } else if (chartType === 'scatter') {
-      form.setFieldValue('xAxisAggregation', 'none');
-      form.setFieldValue('yAxisAggregation', 'none');
+      if (!currentXAgg) form.setFieldValue('xAxisAggregation', 'none');
+      if (!currentYAgg) form.setFieldValue('yAxisAggregation', 'none');
     }
     updatePreview();
   };
@@ -184,6 +197,8 @@ export const ChartConfigModal: React.FC<ChartConfigModalProps> = ({
         yAxis: values.yAxis,
         xAxisAggregation: values.xAxisAggregation,
         aggregation: values.yAxisAggregation,
+        sortBy: values.sortBy,
+        filters: filters.length > 0 ? filters : undefined,
         title: values.title,
         showLegend: values.showLegend,
         showDataLabels: values.showDataLabels,
@@ -197,7 +212,7 @@ export const ChartConfigModal: React.FC<ChartConfigModalProps> = ({
       console.error('Failed to preview chart:', error);
       setPreviewData(null);
     }
-  }, [sessionId, form]);
+  }, [sessionId, form, filters]);
 
   // 编辑模式下回显数据
   useEffect(() => {
@@ -206,8 +221,9 @@ export const ChartConfigModal: React.FC<ChartConfigModalProps> = ({
         chartType: editingChart.chartType,
         xAxis: editingChart.xAxis,
         yAxis: editingChart.yAxis,
-        xAxisAggregation: 'group',
+        xAxisAggregation: editingChart.xAxisAggregation || 'group',
         yAxisAggregation: editingChart.aggregation,
+        sortBy: editingChart.sortBy,
         title: editingChart.title || editingChart.name,
         showLegend: true,
         showDataLabels: editingChart.chartType === 'pie',
@@ -232,23 +248,68 @@ export const ChartConfigModal: React.FC<ChartConfigModalProps> = ({
         yAxis: values.yAxis,
         xAxisAggregation: values.xAxisAggregation,
         aggregation: values.yAxisAggregation,
+        sortBy: values.sortBy,
+        filters: filters.length > 0 ? filters : undefined,
         title: values.title,
         showLegend: values.showLegend,
         showDataLabels: values.showDataLabels,
       };
 
-      // 如果有标题，先保存配置
-      if (values.title && onSave) {
-        const saveConfig = {
-          ...config,
-          name: values.title,
-        };
-        await onSave(saveConfig);
-      }
+      // 如果是编辑模式，更新现有图表
+      if (editingChart) {
+        try {
+          // 构建更新数据，只包含必要字段
+          const updateData: any = {
+            chartType: values.chartType,
+            xAxis: values.xAxis,
+            yAxis: values.yAxis,
+            xAxisAggregation: values.xAxisAggregation,
+            aggregation: values.yAxisAggregation,
+            sortBy: values.sortBy,
+          };
+          
+          // 只有当标题字段有值且与原标题不同时才更新 name 和 title
+          if (values.title && values.title.trim()) {
+            const newTitle = values.title.trim();
+            const originalTitle = editingChart.title || editingChart.name;
+            
+            // 如果标题发生了变化，才更新
+            if (newTitle !== originalTitle) {
+              updateData.name = newTitle;
+              updateData.title = newTitle;
+            }
+          }
+          
+          const response = await api.put(`/data-analysis/chart/${editingChart.id}`, updateData);
+          
+          if (response.data.success) {
+            message.success('图表已更新');
+            // 通知父组件刷新图表列表
+            if (onUpdate) {
+              onUpdate();
+            }
+            // 生成更新后的图表
+            onGenerate(config);
+            onClose();
+          }
+        } catch (error) {
+          console.error('Failed to update chart:', error);
+          message.error('更新图表失败');
+        }
+      } else {
+        // 新建模式：如果有标题，先保存配置
+        if (values.title && onSave) {
+          const saveConfig = {
+            ...config,
+            name: values.title,
+          };
+          await onSave(saveConfig);
+        }
 
-      // 生成图表
-      onGenerate(config);
-      onClose();
+        // 生成图表
+        onGenerate(config);
+        onClose();
+      }
     } catch (error) {
       console.error('Form validation failed:', error);
     } finally {
@@ -551,6 +612,19 @@ export const ChartConfigModal: React.FC<ChartConfigModalProps> = ({
                 tooltip="既作为图表显示标题，也作为配置保存名称"
               >
                 <Input placeholder="输入图表标题（同时用作配置名称）" />
+              </Form.Item>
+
+              <Form.Item
+                name="sortBy"
+                label="排序方式"
+                tooltip="选择图表数据的排序方式"
+              >
+                <Select placeholder="选择排序方式" allowClear>
+                  <Option value="x_asc">按 X 轴升序</Option>
+                  <Option value="x_desc">按 X 轴降序</Option>
+                  <Option value="y_asc">按 Y 轴升序（从小到大）</Option>
+                  <Option value="y_desc">按 Y 轴降序（从大到小）</Option>
+                </Select>
               </Form.Item>
 
               <Divider />

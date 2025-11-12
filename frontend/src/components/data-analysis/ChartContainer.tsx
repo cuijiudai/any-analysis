@@ -42,6 +42,8 @@ export interface ChartConfig {
   xAxisAggregation?: "none" | "group" | "date_group" | "range";
   aggregation?: "sum" | "avg" | "count" | "min" | "max";
   filters?: any[];
+  sorts?: any[];
+  sortBy?: "x_asc" | "x_desc" | "y_asc" | "y_desc";
   title?: string;
   colorScheme?: string[];
   showLegend?: boolean;

@@ -58,6 +58,7 @@ export const ChartManagement: React.FC<ChartManagementProps> = ({
 }) => {
   const [charts, setCharts] = useState<SavedChart[]>([]);
   const [filteredCharts, setFilteredCharts] = useState<SavedChart[]>([]);
+  const [fieldLabels, setFieldLabels] = useState<Record<string, string>>({});
   const [loading, setLoading] = useState(false);
   const [searchText, setSearchText] = useState('');
   const [renameModalVisible, setRenameModalVisible] = useState(false);
@@ -66,6 +67,7 @@ export const ChartManagement: React.FC<ChartManagementProps> = ({
 
   useEffect(() => {
     loadCharts();
+    loadFieldLabels();
   }, [sessionId]);
 
   useEffect(() => {
@@ -90,6 +92,25 @@ export const ChartManagement: React.FC<ChartManagementProps> = ({
     } finally {
       setLoading(false);
     }
+  };
+
+  const loadFieldLabels = async () => {
+    try {
+      const response = await api.get(`/field-annotation/fields/${sessionId}`);
+      if (response.data.success) {
+        const labels: Record<string, string> = {};
+        response.data.fields.forEach((field: any) => {
+          labels[field.name] = field.annotation?.label || field.suggestedLabel || field.name;
+        });
+        setFieldLabels(labels);
+      }
+    } catch (error) {
+      console.error('Failed to load field labels:', error);
+    }
+  };
+
+  const getFieldLabel = (fieldName: string): string => {
+    return fieldLabels[fieldName] || fieldName;
   };
 
   const handleLoadChart = async (chart: SavedChart) => {
@@ -297,7 +318,7 @@ export const ChartManagement: React.FC<ChartManagementProps> = ({
                   <div>
                     <div style={{ marginBottom: 4 }}>
                       <Text type="secondary">
-                        X轴: {chart.xAxis} | Y轴: {chart.yAxis}
+                        X轴: {getFieldLabel(chart.xAxis)} | Y轴: {getFieldLabel(chart.yAxis)}
                         {chart.aggregation && ` | 聚合: ${chart.aggregation}`}
                       </Text>
                     </div>
