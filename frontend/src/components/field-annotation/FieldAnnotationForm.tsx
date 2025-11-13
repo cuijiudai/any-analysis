@@ -223,7 +223,7 @@ export const FieldAnnotationForm: React.FC<FieldAnnotationFormProps> = ({
           boxShadow: "0 2px 8px rgba(0, 0, 0, 0.06)",
         }}
       >
-        <div className="annotation-header" style={{ marginBottom: 24 }}>
+        {/* <div className="annotation-header" style={{ marginBottom: 24 }}>
           <div
             style={{ display: "flex", alignItems: "center", marginBottom: 8 }}
           >
@@ -246,7 +246,7 @@ export const FieldAnnotationForm: React.FC<FieldAnnotationFormProps> = ({
             为数据字段添加有意义的标注，以便更好地理解和分析数据。
             完成标注后可以进入数据分析步骤。
           </Text>
-        </div>
+        </div> */}
 
         {/* 操作按钮 */}
         <div className="action-buttons" style={{ marginBottom: 24 }}>

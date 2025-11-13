@@ -313,7 +313,7 @@ const WorkflowPage: React.FC = () => {
 
   if (!session) {
     return (
-      <Content style={{ padding: "24px" }}>
+      <Content style={{ padding: "24px",background:'#fff' }}>
         <Card>
           <div style={{ textAlign: "center", padding: "40px" }}>
             <Text type="secondary">会话不存在或已被删除</Text>

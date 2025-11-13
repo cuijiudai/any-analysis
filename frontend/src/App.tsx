@@ -81,7 +81,7 @@ const App: React.FC = () => {
     <AuthProvider>
       <Layout style={{ height: "100vh" }}>
       <AppHeader />
-      <Content>
+      <Content style={{background:'#fff'}}>
         <Routes>
           <Route path="/" element={<ProtectedRoute><MainWorkflowPage /></ProtectedRoute>} />
           <Route path="/fetch/:sessionId" element={<ProtectedRoute><MainWorkflowPage /></ProtectedRoute>} />

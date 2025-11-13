@@ -5,14 +5,14 @@ import {
   Badge,
   Space,
   Button,
-  Divider,
+  Tabs,
   message,
   Modal,
 } from "antd";
 import {
   TableOutlined,
   SettingOutlined,
-  FolderOutlined,
+  BarChartOutlined,
   FullscreenOutlined,
   FullscreenExitOutlined,
 } from "@ant-design/icons";
@@ -50,7 +50,7 @@ export const DataAnalysisWrapper: React.FC<DataAnalysisWrapperProps> = ({
   sessionId,
   onSettings,
 }) => {
-  const [activeTab, setActiveTab] = useState<"table" | "management">("table");
+  const [activeTab, setActiveTab] = useState<string>("table");
   const [chartViewVisible, setChartViewVisible] = useState(false);
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [chartConfigVisible, setChartConfigVisible] = useState(false);
@@ -262,7 +262,7 @@ export const DataAnalysisWrapper: React.FC<DataAnalysisWrapperProps> = ({
 
   return (
     <div className="data-analysis-wrapper">
-      <Card
+      {/* <Card
         style={{
           borderRadius: 12,
           boxShadow: "0 2px 8px rgba(0, 0, 0, 0.06)",
@@ -294,105 +294,105 @@ export const DataAnalysisWrapper: React.FC<DataAnalysisWrapperProps> = ({
           </Text>
         </div>
 
-        {/* 操作按钮 */}
-        <div className="action-buttons" style={{ marginBottom: 24 }}>
-          <Space size="middle">
-            <Button
-              type={activeTab === "table" ? "primary" : "dashed"}
-              icon={<TableOutlined />}
-              onClick={() => setActiveTab("table")}
-              style={
-                activeTab !== "table"
-                  ? { borderColor: "#722ed1", color: "#722ed1" }
-                  : {}
-              }
-            >
-              表格视图
+        {onSettings && (
+          <div style={{ textAlign: "right" }}>
+            <Button icon={<SettingOutlined />} onClick={onSettings}>
+              分析设置
             </Button>
-
-            <Button
-              type={activeTab === "management" ? "primary" : "dashed"}
-              icon={<FolderOutlined />}
-              onClick={() => setActiveTab("management")}
-              style={
-                activeTab !== "management"
-                  ? { borderColor: "#722ed1", color: "#722ed1" }
-                  : {}
-              }
-            >
-              图表管理
-            </Button>
-
-            {onSettings && (
-              <Button icon={<SettingOutlined />} onClick={onSettings}>
-                分析设置
-              </Button>
-            )}
-          </Space>
-        </div>
-      </Card>
+          </div>
+        )}
+      </Card> */}
 
       {/* 主要内容区域 */}
-      {activeTab === "table" ? (
-        <>
-          {/* 筛选面板 */}
-          <DataFilterPanel
-            sessionId={sessionId}
-            fields={fields}
-            filters={filters}
-            onFiltersChange={setFilters}
-            onApplyFilters={handleApplyFilters}
-            loading={tableLoading}
-            savedViews={savedViews}
-            onLoadView={handleLoadView}
-            onDeleteView={handleDeleteView}
-          />
+      <Tabs
+        activeKey={activeTab}
+        onChange={setActiveTab}
+        items={[
+          {
+            key: "table",
+            label: (
+              <span>
+                <TableOutlined />
+                <span style={{marginRight:'5px'}}>
+                表格视图
+                </span>
+              </span>
+            ),
+            children: (
+              <>
+                {/* 筛选面板 */}
+                <DataFilterPanel
+                  sessionId={sessionId}
+                  fields={fields}
+                  filters={filters}
+                  onFiltersChange={setFilters}
+                  onApplyFilters={handleApplyFilters}
+                  loading={tableLoading}
+                  savedViews={savedViews}
+                  onLoadView={handleLoadView}
+                  onDeleteView={handleDeleteView}
+                />
 
-          {/* 数据表格 */}
-          <DataTable
-            sessionId={sessionId}
-            height={500}
-            showToolbar={true}
-            showPagination={true}
-            defaultPageSize={20}
-            filters={filters}
-            onDataChange={handleDataChange}
-            onRowSelect={(rows) => {
-              // 处理行选择
-            }}
-            onFiltersChange={setFilters}
-            onSortsChange={setSorts}
-            onCreateChart={() => {
-              if (totalFilteredCount === 0) {
-                message.warning("请先筛选数据，然后再创建图表");
-              } else {
-                setChartConfigVisible(true);
-              }
-            }}
-            totalCount={totalFilteredCount}
-            onViewsChange={handleViewsChange}
-            initialVisibleColumns={visibleColumns}
-            initialColumnOrder={columnOrder}
-            initialColumnWidths={columnWidths}
-            initialSorts={sorts}
-            initialPageSize={viewPageSize}
-          />
-        </>
-      ) : (
-        <ChartManagement
-          key={chartListKey}
-          sessionId={sessionId}
-          onLoadChart={(chartData, config) => {
-            setCurrentChart(chartData);
-            setCurrentChartConfig(config);
-            setChartViewVisible(true);
-          }}
-          onEditChart={chart => {
-            setEditingChart(chart);
-            setChartConfigVisible(true);
-          }}
-        />
-      )}
+                {/* 数据表格 */}
+                <DataTable
+                  sessionId={sessionId}
+                  height={500}
+                  showToolbar={true}
+                  showPagination={true}
+                  defaultPageSize={20}
+                  filters={filters}
+                  onDataChange={handleDataChange}
+                  onRowSelect={() => {
+                    // 处理行选择
+                  }}
+                  onFiltersChange={setFilters}
+                  onSortsChange={setSorts}
+                  onCreateChart={() => {
+                    if (totalFilteredCount === 0) {
+                      message.warning("请先筛选数据，然后再创建图表");
+                    } else {
+                      setChartConfigVisible(true);
+                    }
+                  }}
+                  totalCount={totalFilteredCount}
+                  onViewsChange={handleViewsChange}
+                  initialVisibleColumns={visibleColumns}
+                  initialColumnOrder={columnOrder}
+                  initialColumnWidths={columnWidths}
+                  initialSorts={sorts}
+                  initialPageSize={viewPageSize}
+                />
+              </>
+            ),
+          },
+          {
+            key: "management",
+            label: (
+              <span>
+                <BarChartOutlined />
+                <span style={{marginRight:'5px'}}>
+                图表管理
+                </span>
+              </span>
+            ),
+            children: (
+              <ChartManagement
+                key={chartListKey}
+                sessionId={sessionId}
+                onLoadChart={(chartData, config) => {
+                  setCurrentChart(chartData);
+                  setCurrentChartConfig(config);
+                  setChartViewVisible(true);
+                }}
+                onEditChart={(chart) => {
+                  setEditingChart(chart);
+                  setChartConfigVisible(true);
+                }}
+              />
+            ),
+          },
+        ]}
+      />
 
       {/* 图表配置模态框 */}
       <ChartConfigModal
@@ -422,7 +422,7 @@ export const DataAnalysisWrapper: React.FC<DataAnalysisWrapperProps> = ({
         }}
         width={isFullscreen ? "100vw" : "90vw"}
         style={isFullscreen ? { top: 0, maxWidth: "none", margin: 0, padding: 0 } : { top: 20 }}
-        bodyStyle={isFullscreen ? { padding: 0, height: "100vh" } : {}}
+        styles={isFullscreen ? { body: { padding: 0, height: "100vh" } } : {}}
         footer={null}
       >
         <div style={{ position: 'relative' }}>
