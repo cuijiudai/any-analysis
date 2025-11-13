@@ -234,6 +234,40 @@ export const DataFilterPanel: React.FC<DataFilterPanelProps> = ({
     }
   }, [sessionId, fields]);
 
+  // 智能排序枚举值
+  const sortEnumValues = (values: Array<{ value: any; count: number; label: string }>) => {
+    if (values.length === 0) return values;
+
+    // 检测是否所有值都是数字
+    const allNumbers = values.every(item => {
+      const num = Number(item.value);
+      return !isNaN(num) && isFinite(num);
+    });
+
+    if (allNumbers) {
+      // 按数字排序
+      return [...values].sort((a, b) => Number(a.value) - Number(b.value));
+    }
+
+    // 检测是否所有值都是日期格式
+    const allDates = values.every(item => {
+      const date = new Date(item.value);
+      return date instanceof Date && !isNaN(date.getTime());
+    });
+
+    if (allDates) {
+      // 按日期排序
+      return [...values].sort((a, b) => {
+        return new Date(a.value).getTime() - new Date(b.value).getTime();
+      });
+    }
+
+    // 默认按字符串排序
+    return [...values].sort((a, b) => {
+      return String(a.value).localeCompare(String(b.value), 'zh-CN');
+    });
+  };
+
   // 加载枚举值
   const loadEnumValues = useCallback(
     async (fieldName: string) => {
@@ -243,9 +277,10 @@ export const DataFilterPanel: React.FC<DataFilterPanelProps> = ({
           `/data-analysis/enum-values/${sessionId}/${fieldName}`
         );
         if (response.data.success) {
+          const sortedValues = sortEnumValues(response.data.values || []);
           setEnumValues(prev => ({
             ...prev,
-            [fieldName]: response.data.values || [],
+            [fieldName]: sortedValues,
           }));
         }
       } catch (error) {
@@ -258,7 +293,8 @@ export const DataFilterPanel: React.FC<DataFilterPanelProps> = ({
             count: v.count,
             label: String(v.value),
           }));
-          setEnumValues(prev => ({ ...prev, [fieldName]: values }));
+          const sortedValues = sortEnumValues(values);
+          setEnumValues(prev => ({ ...prev, [fieldName]: sortedValues }));
         }
       } finally {
         setEnumLoading(prev => ({ ...prev, [fieldName]: false }));
