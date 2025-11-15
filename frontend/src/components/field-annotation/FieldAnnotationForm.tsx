@@ -64,6 +64,8 @@ export const FieldAnnotationForm: React.FC<FieldAnnotationFormProps> = ({
       const response = await api.get(`/field-annotation/fields/${sessionId}`);
       const fieldsData = response.data.fields || [];
 
+      console.log('[FieldAnnotationForm] 加载的字段数据:', fieldsData);
+
       setFields(fieldsData);
 
       // 初始化表单值
@@ -71,15 +73,23 @@ export const FieldAnnotationForm: React.FC<FieldAnnotationFormProps> = ({
       fieldsData.forEach(
         (field: FieldInfo & { annotation?: FieldAnnotation }) => {
           if (field.annotation) {
-            initialValues[`${field.name}_label`] = field.annotation.label;
-            initialValues[`${field.name}_description`] =
-              field.annotation.description;
+            // 使用 label（字段标注/中文名称）
+            console.log(`[FieldAnnotationForm] 字段 ${field.name}:`, {
+              label: field.annotation.label,
+              mappedName: field.annotation.mappedName,
+              description: field.annotation.description
+            });
+            initialValues[`${field.name}_label`] = field.annotation.label || field.suggestedLabel;
+            initialValues[`${field.name}_description`] = field.annotation.description;
+            initialValues[`${field.name}_displayOrder`] = field.annotation.displayOrder || 0;
+            initialValues[`${field.name}_isVisible`] = field.annotation.isVisible !== false;
           } else {
             initialValues[`${field.name}_label`] = field.suggestedLabel;
           }
         }
       );
 
+      console.log('[FieldAnnotationForm] 初始化表单值:', initialValues);
       form.setFieldsValue(initialValues);
     } catch (error) {
       console.error("加载字段信息失败:", error);
@@ -104,13 +114,20 @@ export const FieldAnnotationForm: React.FC<FieldAnnotationFormProps> = ({
       setSaving(true);
 
       // 构建标注数据
-      const annotations: FieldAnnotation[] = fields.map(field => ({
-        fieldName: field.name,
-        label: values[`${field.name}_label`] || field.suggestedLabel,
-        description: values[`${field.name}_description`] || undefined,
-        displayOrder: values[`${field.name}_displayOrder`] || 0,
-        isVisible: values[`${field.name}_isVisible`] !== false,
-      }));
+      const annotations: FieldAnnotation[] = fields.map(field => {
+        const label = values[`${field.name}_label`] || field.suggestedLabel;
+        return {
+          fieldName: field.name,
+          label: label,
+          mappedName: field.name, // 映射名称是原始字段名（数据库列名）
+          description: values[`${field.name}_description`] || undefined,
+          displayOrder: values[`${field.name}_displayOrder`] || 0,
+          isVisible: values[`${field.name}_isVisible`] !== false,
+          enabled: true, // 默认启用
+        };
+      });
+
+      console.log('[FieldAnnotationForm] 保存标注:', annotations);
 
       // 批量保存标注
       await api.post(`/field-annotation/batch-save`, {
@@ -120,7 +137,8 @@ export const FieldAnnotationForm: React.FC<FieldAnnotationFormProps> = ({
 
       message.success("字段标注保存成功！");
 
-      // 重新加载进度
+      // 重新加载字段和进度
+      await loadFields();
       await loadProgress();
     } catch (error) {
       console.error("保存标注失败:", error);

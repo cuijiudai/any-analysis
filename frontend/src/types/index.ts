@@ -14,8 +14,9 @@ export interface FetchConfig {
   sessionId?: string;
   name?: string; // 配置名称，选填
   apiUrl: string;
+  method?: 'GET' | 'POST' | 'PUT' | 'DELETE' | 'PATCH'; // HTTP 方法
   headers: Record<string, string>;
-  queryParams?: Record<string, string>;
+  queryParams?: Array<{ key: string; value: string }>; // 使用数组格式保持顺序
   enablePagination: boolean;
   paginationType?: 'page' | 'offset'; // 分页方式：页码方式或索引方式
   pageField?: string; // 分页字段名，如 'page', 'pageNum' 等
@@ -23,13 +24,18 @@ export interface FetchConfig {
   pageSize?: number;
   stepSize?: number; // 索引方式下的步长
   dataPath?: string; // 数据路径，如 'data.list' 或 'result.items'
+  referenceTable?: string; // 引用的表名
+  referenceField?: string; // 引用的字段名
+  parameterMappings?: Record<string, string>; // 参数映射，如 { "code": "${a.code}" }
+  // 注意：fieldMappings 不存储在 fetch_configs 表中，而是通过 field_annotations 表管理
 }
 
 // 冒烟测试相关类型
 export interface SmokeTestRequest {
   apiUrl: string;
+  method?: 'GET' | 'POST' | 'PUT' | 'DELETE' | 'PATCH'; // HTTP 方法
   headers: Record<string, string>;
-  queryParams?: Record<string, string>;
+  queryParams?: Array<{ key: string; value: string }>; // 使用数组格式保持顺序
   pageSize?: number;
   dataPath?: string;
 }
@@ -44,7 +50,8 @@ export interface SmokeTestResponse {
     fields: Array<{
       name: string;
       type: string;
-      sampleValue: any;
+      sampleValue?: any; // 保留向后兼容
+      sampleValues?: any[]; // 新增：多个样本值
     }>;
     totalFields: number;
   };
@@ -86,9 +93,11 @@ export interface FieldAnnotation {
   fieldName: string;
   fieldType?: string;
   label: string;
+  mappedName?: string; // 映射后的字段名（中文标注）
   description?: string;
   displayOrder?: number;
   isVisible?: boolean;
+  enabled?: boolean; // 是否启用该字段
   createdAt?: string;
 }
 

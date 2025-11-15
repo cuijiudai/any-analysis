@@ -8,6 +8,7 @@ import {
   HttpCode,
   HttpStatus,
   UseGuards,
+  Req,
   SetMetadata,
 } from '@nestjs/common';
 import { DataFetchService } from './data-fetch.service';
@@ -82,7 +83,21 @@ export class DataFetchController {
    * 创建拉取配置
    */
   @Post('configure')
-  async createFetchConfig(@Body() createFetchConfigDto: CreateFetchConfigDto) {
+  async createFetchConfig(@Body() createFetchConfigDto: CreateFetchConfigDto, @Req() req: any) {
+    // 记录原始请求体的 queryParams 顺序
+    if (req.body?.queryParams) {
+      const rawKeys = Object.keys(req.body.queryParams);
+      console.log('[Controller-Raw] 原始请求 queryParams 键顺序:', rawKeys.join(', '));
+      console.log('[Controller-Raw] 原始请求 queryParams 内容:', JSON.stringify(req.body.queryParams));
+    }
+
+    // 记录 DTO 转换后的 queryParams 顺序
+    if (createFetchConfigDto.queryParams) {
+      const keys = Object.keys(createFetchConfigDto.queryParams);
+      console.log('[Controller-DTO] DTO 转换后 queryParams 键顺序:', keys.join(', '));
+      console.log('[Controller-DTO] DTO 转换后 queryParams 内容:', JSON.stringify(createFetchConfigDto.queryParams));
+    }
+    
     const config = await this.dataFetchService.createFetchConfig(createFetchConfigDto);
     
     return {
@@ -98,6 +113,13 @@ export class DataFetchController {
   @Get('config/:sessionId')
   async getFetchConfig(@Param('sessionId') sessionId: string) {
     const config = await this.dataFetchService.getFetchConfig(sessionId);
+    
+    // 记录返回前的 queryParams 顺序
+    if (config.queryParams) {
+      const keys = Object.keys(config.queryParams);
+      console.log('[Controller-Get] 返回前 queryParams 键顺序:', keys.join(', '));
+      console.log('[Controller-Get] 返回前 queryParams 内容:', JSON.stringify(config.queryParams));
+    }
     
     return {
       success: true,

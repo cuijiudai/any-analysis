@@ -200,7 +200,13 @@ export class DataSessionService {
       // 5. 删除拉取配置
       await queryRunner.manager.delete(FetchConfig, { sessionId: id });
 
-      // 6. 最后删除会话记录
+      // 6. 删除数据视图
+      await queryRunner.manager.delete('DataView', { sessionId: id });
+
+      // 7. 删除市场会话（如果有分享到市场）
+      await queryRunner.manager.delete('MarketSession', { sessionId: id });
+
+      // 8. 最后删除会话记录
       await queryRunner.manager.delete(DataSession, { id });
 
       await queryRunner.commitTransaction();

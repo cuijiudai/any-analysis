@@ -12,39 +12,53 @@ import {
   message,
   Alert,
   Tooltip,
+  Select,
 } from "antd";
 import {
   ImportOutlined,
   PlusOutlined,
   DeleteOutlined,
   InfoCircleOutlined,
-  CheckCircleOutlined,
 } from "@ant-design/icons";
 import SmokeTestButton from "./SmokeTestButton";
 import CurlParserModal from "./CurlParserModal";
 import FetchModeSelector from "./FetchModeSelector";
+import VariableInput from "./VariableInput";
 import { FetchConfig, SmokeTestResponse } from "../../types";
+import api from "../../services/api";
 
 const { Title, Text } = Typography;
+
+interface Session {
+  id: string;
+  name: string;
+  status: string;
+}
 
 interface FetchConfigFormProps {
   onConfigChange?: (config: FetchConfig) => void;
   onSmokeTestComplete?: (result: SmokeTestResponse) => void;
   onStartFetch?: (config: FetchConfig) => void;
   onSaveConfig?: (config: FetchConfig) => void;
+  onFormValidChange?: (valid: boolean) => void; // 表单验证状态变化回调
   initialValues?: Partial<FetchConfig>;
+  initialFieldMappings?: Record<string, { mappedName: string; enabled: boolean; type?: string; displayOrder?: number; isVisible?: boolean; label?: string; }>; // mappedName=入库字段名, label=中文描述
   loading?: boolean;
   disabled?: boolean;
+  onFieldMappingsChange?: (mappings: Record<string, { mappedName: string; enabled: boolean; type?: string; displayOrder?: number; isVisible?: boolean; label?: string; }>) => void;
 }
 
 const FetchConfigForm: React.FC<FetchConfigFormProps> = ({
   onConfigChange,
   onSmokeTestComplete,
+  onFormValidChange,
+  initialFieldMappings,
   onStartFetch,
   onSaveConfig,
   initialValues,
   loading = false,
   disabled = false,
+  onFieldMappingsChange,
 }) => {
   const [form] = Form.useForm();
   const [curlModalVisible, setCurlModalVisible] = useState(false);
@@ -54,11 +68,21 @@ const FetchConfigForm: React.FC<FetchConfigFormProps> = ({
   const [paginationType, setPaginationType] = useState<string>('page');
   const [stepSize, setStepSize] = useState<number>(20);
   const [suggestedPageFields, setSuggestedPageFields] = useState<string[]>([]);
-  const [suggestedTotalFields, setSuggestedTotalFields] = useState<string[]>(
-    []
-  );
+  const [suggestedTotalFields] = useState<string[]>([]);
   const [formValid, setFormValid] = useState(false);
   const [validationErrors, setValidationErrors] = useState<string[]>([]);
+  const [showFieldSelector, setShowFieldSelector] = useState(false);
+  const [fieldMappings, setFieldMappings] = useState<Record<string, { 
+    mappedName: string; // 入库字段名
+    enabled: boolean;
+    type?: string;
+    displayOrder?: number;
+    isVisible?: boolean;
+    label?: string; // 中文描述
+  }>>({});
+  const [smokeTestResult, setSmokeTestResult] = useState<SmokeTestResponse | null>(null);
+  const [sessions, setSessions] = useState<Session[]>([]);
+  const [sessionsLoaded, setSessionsLoaded] = useState(false);
 
   // 验证表单
   const validateForm = async () => {
@@ -121,10 +145,13 @@ const FetchConfigForm: React.FC<FetchConfigFormProps> = ({
       }
 
       setValidationErrors(errors);
-      setFormValid(errors.length === 0);
-      return errors.length === 0;
+      const isValid = errors.length === 0;
+      setFormValid(isValid);
+      onFormValidChange?.(isValid);
+      return isValid;
     } catch {
       setFormValid(false);
+      onFormValidChange?.(false);
       return false;
     }
   };
@@ -147,6 +174,7 @@ const FetchConfigForm: React.FC<FetchConfigFormProps> = ({
 
     const config: FetchConfig = {
       apiUrl: allValues.apiUrl || "",
+      method: allValues.method || 'GET',
       headers: {},
       enablePagination: allValues.enablePagination || false,
       paginationType: allValues.paginationType || paginationType,
@@ -167,16 +195,18 @@ const FetchConfigForm: React.FC<FetchConfigFormProps> = ({
       });
     }
 
-    // 处理查询参数
-    const queryParams: Record<string, string> = {};
+    // 处理查询参数 - 保持数组格式以保持顺序
+    config.queryParams = [];
     if (allValues.queryParams && Array.isArray(allValues.queryParams)) {
       allValues.queryParams.forEach((param: any) => {
-        if (param?.key) {
-          queryParams[param.key] = param.value || "";
+        if (param?.key && config.queryParams) {
+          config.queryParams.push({
+            key: param.key,
+            value: param.value || ""
+          });
         }
       });
     }
-    config.queryParams = queryParams;
 
     onConfigChange?.(config);
 
@@ -186,7 +216,33 @@ const FetchConfigForm: React.FC<FetchConfigFormProps> = ({
 
   const [initialized, setInitialized] = useState(false);
 
-  // 初始化时验证表单和设置初始值
+  // 加载会话列表（只加载一次）
+  useEffect(() => {
+    if (!sessionsLoaded) {
+      loadSessions();
+    }
+  }, [sessionsLoaded]);
+
+  const loadSessions = async () => {
+    try {
+      const response = await api.get('/data-session', {
+        params: { page: 1, pageSize: 100 },
+      });
+      if (response.data.success) {
+        // 只显示已拉取数据的会话
+        const fetchedSessions = response.data.data.sessions.filter(
+          (s: Session) => s.status === 'fetched' || s.status === 'analyzed'
+        );
+        setSessions(fetchedSessions);
+      }
+    } catch (error: any) {
+      console.error('加载会话列表失败:', error);
+    } finally {
+      setSessionsLoaded(true);
+    }
+  };
+
+  // 初始化表单值（仅在 initialValues 变化时）
   useEffect(() => {
     if (initialValues && !initialized) {
       // 处理初始值中的请求头
@@ -198,12 +254,13 @@ const FetchConfigForm: React.FC<FetchConfigFormProps> = ({
         : [{ key: "", value: "" }];
 
       // 处理初始值中的查询参数
-      const queryParamsArray = initialValues.queryParams
-        ? Object.entries(initialValues.queryParams).map(([key, value]) => ({
-            key,
-            value,
-          }))
-        : [{ key: "", value: "" }];
+      let queryParamsArray: Array<{ key: string; value: string }>;
+      if (initialValues.queryParams) {
+        // 现在 queryParams 应该总是数组格式
+        queryParamsArray = initialValues.queryParams;
+      } else {
+        queryParamsArray = [{ key: "", value: "" }];
+      }
 
       form.setFieldsValue({
         ...initialValues,
@@ -228,13 +285,40 @@ const FetchConfigForm: React.FC<FetchConfigFormProps> = ({
       }
 
       setInitialized(true);
+      // 延迟验证，确保表单值已设置
+      setTimeout(() => validateForm(), 100);
     }
-
-    validateForm();
   }, [initialValues, initialized]);
+
+  // 组件挂载时也需要验证一次（处理没有 initialValues 的情况）
+  useEffect(() => {
+    validateForm();
+  }, []);
+
+  // 初始化字段映射（单独的 effect，避免触发表单重新渲染）
+  useEffect(() => {
+    console.log('[FetchConfigForm] initialFieldMappings:', initialFieldMappings);
+    if (initialFieldMappings && Object.keys(initialFieldMappings).length > 0) {
+      console.log('[FetchConfigForm] 设置 fieldMappings 和显示字段选择器');
+      setFieldMappings(initialFieldMappings);
+      setShowFieldSelector(true);
+    } else {
+      console.log('[FetchConfigForm] 没有 initialFieldMappings 或为空');
+    }
+  }, [initialFieldMappings]);
+
+  // 处理字段映射变化
+  const handleFieldMappingsChange = (mappings: Record<string, { mappedName: string; enabled: boolean; type?: string; displayOrder?: number; isVisible?: boolean; label?: string; }>) => {
+    // mappedName=入库字段名, label=中文描述
+    setFieldMappings(mappings);
+    onFieldMappingsChange?.(mappings);
+  };
 
   // 处理冒烟测试完成
   const handleSmokeTestComplete = (result: SmokeTestResponse) => {
+    // 保存测试结果
+    setSmokeTestResult(result);
+    
     // 如果测试成功且有建议的分页字段，自动设置
     if (
       result.success &&
@@ -250,6 +334,28 @@ const FetchConfigForm: React.FC<FetchConfigFormProps> = ({
         form.setFieldValue("pageField", suggestedField);
         message.info(`检测到分页字段 "${suggestedField}"，已自动选择`);
       }
+    }
+
+    // 如果测试成功且有数据结构，显示字段选择器
+    if (result.success && result.dataStructure && result.dataStructure.fields.length > 0) {
+      setShowFieldSelector(true);
+      
+      // 初始化字段映射（默认全选）
+      const initialMappings: Record<string, { mappedName: string; enabled: boolean; type?: string; displayOrder?: number; isVisible?: boolean; label?: string; }> = {};
+      result.dataStructure.fields.forEach((field, index) => {
+        initialMappings[field.name] = {
+          mappedName: field.name, // 默认使用原始字段名作为入库字段名
+          enabled: true,
+          type: field.type,
+          displayOrder: index + 1,
+          isVisible: true,
+          label: '', // 字段标注（中文名称）初始为空
+        };
+      });
+      setFieldMappings(initialMappings);
+      onFieldMappingsChange?.(initialMappings);
+      
+      message.success('冒烟测试成功！请选择需要入库的字段');
     }
 
     // 调用原始回调
@@ -328,7 +434,7 @@ const FetchConfigForm: React.FC<FetchConfigFormProps> = ({
   const getCurrentConfig = () => {
     const values = form.getFieldsValue();
     const headers: Record<string, string> = {};
-    const queryParams: Record<string, string> = {};
+    const queryParams: Array<{ key: string; value: string }> = [];
 
     if (values.headers && Array.isArray(values.headers)) {
       values.headers.forEach((header: any) => {
@@ -338,16 +444,21 @@ const FetchConfigForm: React.FC<FetchConfigFormProps> = ({
       });
     }
 
+    // 处理查询参数 - 保持数组格式以保持顺序
     if (values.queryParams && Array.isArray(values.queryParams)) {
       values.queryParams.forEach((param: any) => {
         if (param?.key) {
-          queryParams[param.key] = param.value || "";
+          queryParams.push({
+            key: param.key,
+            value: param.value || ""
+          });
         }
       });
     }
 
     return {
       apiUrl: values.apiUrl || "",
+      method: values.method || 'GET',
       headers,
       queryParams,
       pageSize: values.pageSize || 20,
@@ -361,6 +472,7 @@ const FetchConfigForm: React.FC<FetchConfigFormProps> = ({
         form={form}
         layout="vertical"
         initialValues={{
+          method: 'GET',
           enablePagination: false,
           pageSize: 20,
           headers: [{ key: "", value: "" }],
@@ -396,16 +508,34 @@ const FetchConfigForm: React.FC<FetchConfigFormProps> = ({
           <Input placeholder="可选，不填写将自动生成" />
         </Form.Item>
 
-        <Form.Item
-          label="API URL"
-          name="apiUrl"
-          rules={[
-            { required: true, message: "请输入API URL" },
-            { type: "url", message: "请输入有效的URL" },
-          ]}
-        >
-          <Input placeholder="https://api.example.com/data" />
-        </Form.Item>
+        <Row gutter={16}>
+          <Col span={4}>
+            <Form.Item 
+              label="请求方法" 
+              name="method"
+              rules={[{ required: true, message: "请选择请求方法" }]}
+            >
+              <Select placeholder="选择方法">
+                <Select.Option value="GET">GET</Select.Option>
+                <Select.Option value="POST">POST</Select.Option>
+                <Select.Option value="PUT">PUT</Select.Option>
+                <Select.Option value="DELETE">DELETE</Select.Option>
+                <Select.Option value="PATCH">PATCH</Select.Option>
+              </Select>
+            </Form.Item>
+          </Col>
+          <Col span={20}>
+            <Form.Item
+              label="API URL"
+              name="apiUrl"
+              rules={[
+                { required: true, message: "请输入API URL" },
+              ]}
+            >
+              <VariableInput placeholder="https://api.example.com/data" sessions={sessions} />
+            </Form.Item>
+          </Col>
+        </Row>
 
         <Form.Item
           label={
@@ -418,7 +548,7 @@ const FetchConfigForm: React.FC<FetchConfigFormProps> = ({
           }
           name="dataPath"
         >
-          <Input placeholder="如: [0].data.rank_list 或 result.items，可不填" />
+          <VariableInput placeholder="如: [0].data.rank_list 或 result.items，可不填" sessions={sessions} />
         </Form.Item>
 
         {/* 请求头配置 */}
@@ -452,7 +582,7 @@ const FetchConfigForm: React.FC<FetchConfigFormProps> = ({
                         name={[name, "value"]}
                         style={{ marginBottom: 8 }}
                       >
-                        <Input placeholder="请求头值" />
+                        <VariableInput placeholder="请求头值" sessions={sessions} />
                       </Form.Item>
                     </Col>
                     <Col span={2}>
@@ -518,7 +648,7 @@ const FetchConfigForm: React.FC<FetchConfigFormProps> = ({
                         name={[name, "value"]}
                         style={{ marginBottom: 8 }}
                       >
-                        <Input placeholder="参数值" />
+                        <VariableInput placeholder="参数值" sessions={sessions} />
                       </Form.Item>
                     </Col>
                     <Col span={2}>
@@ -551,6 +681,29 @@ const FetchConfigForm: React.FC<FetchConfigFormProps> = ({
             )}
           </Form.List>
         </Form.Item>
+
+        <Divider />
+
+        {/* 变量引用说明 */}
+        <Alert
+          type="info"
+          message="💡 支持变量引用功能"
+          description={
+            <div>
+              <p style={{ marginBottom: 8 }}>
+                在输入框中点击"插入变量"按钮，可以引用其他会话的字段值。系统会自动循环拉取所有数据组合。
+              </p>
+              <p style={{ marginBottom: 4, fontWeight: 'bold' }}>示例：</p>
+              <ul style={{ marginBottom: 0, paddingLeft: 20 }}>
+                <li>URL: <code>https://api.example.com/product/$&#123;产品列表.code&#125;</code></li>
+                <li>查询参数: <code>filter=(SECUCODE="$&#123;股票列表.code&#125;.SZ")(END_DATE='$&#123;日期表.date&#125;')</code></li>
+                <li>支持引用多个会话，系统会自动生成所有组合（笛卡尔积）</li>
+              </ul>
+            </div>
+          }
+          showIcon
+          style={{ marginBottom: 16 }}
+        />
 
         <Divider />
 
@@ -615,7 +768,7 @@ const FetchConfigForm: React.FC<FetchConfigFormProps> = ({
 
         {/* 操作按钮 */}
         <Row gutter={16}>
-          <Col span={8}>
+          <Col span={12}>
             <SmokeTestButton
               {...getCurrentConfig()}
               onTestComplete={handleSmokeTestComplete}
@@ -623,7 +776,7 @@ const FetchConfigForm: React.FC<FetchConfigFormProps> = ({
               style={{ width: "100%" }}
             />
           </Col>
-          <Col span={8}>
+          <Col span={12}>
             <Tooltip title={!formValid ? "请先完成配置验证" : ""}>
               <Button
                 disabled={!formValid || loading}
@@ -631,8 +784,9 @@ const FetchConfigForm: React.FC<FetchConfigFormProps> = ({
                   const values = form.getFieldsValue();
                   const config: FetchConfig = {
                     apiUrl: values.apiUrl,
+                    method: values.method || 'GET',
                     headers: {},
-                    queryParams: {},
+                    queryParams: [],
                     enablePagination: values.enablePagination,
                     pageField: values.pageField,
                     totalField: values.totalField,
@@ -651,69 +805,30 @@ const FetchConfigForm: React.FC<FetchConfigFormProps> = ({
                     });
                   }
 
-                  // 处理查询参数
-                  if (values.queryParams && Array.isArray(values.queryParams)) {
+                  // 处理查询参数 - 保持数组格式以保持顺序
+                  if (values.queryParams && Array.isArray(values.queryParams) && config.queryParams) {
                     values.queryParams.forEach((param: any) => {
-                      if (param?.key && param?.value) {
-                        config.queryParams![param.key] = param.value;
+                      if (param?.key && param?.value && config.queryParams) {
+                        config.queryParams.push({
+                          key: param.key,
+                          value: param.value
+                        });
                       }
                     });
+                  }
+
+                  // 记录 queryParams 的顺序（用于调试）
+                  if (config.queryParams) {
+                    console.log('保存API配置 - queryParams 顺序:', config.queryParams.map(p => p.key).join(', '));
+                    console.log('保存API配置 - queryParams 内容:', JSON.stringify(config.queryParams));
                   }
 
                   onSaveConfig?.(config);
-                  message.success("配置已保存");
+                  message.success("API配置已保存");
                 }}
                 style={{ width: "100%" }}
               >
-                保存配置
-              </Button>
-            </Tooltip>
-          </Col>
-          <Col span={8}>
-            <Tooltip title={!formValid ? "请先完成配置验证" : ""}>
-              <Button
-                type="primary"
-                disabled={!formValid || loading}
-                loading={loading}
-                onClick={() => {
-                  const values = form.getFieldsValue();
-                  const config: FetchConfig = {
-                    apiUrl: values.apiUrl,
-                    headers: {},
-                    queryParams: {},
-                    enablePagination: values.enablePagination,
-                    paginationType: values.paginationType || paginationType,
-                    pageField: values.pageField,
-                    totalField: values.totalField,
-                    pageSize: values.pageSize,
-                    stepSize: values.stepSize,
-                    name: values.name,
-                    dataPath: values.dataPath,
-                  };
-
-                  // 处理请求头
-                  if (values.headers && Array.isArray(values.headers)) {
-                    values.headers.forEach((header: any) => {
-                      if (header?.key && header?.value) {
-                        config.headers[header.key] = header.value;
-                      }
-                    });
-                  }
-
-                  // 处理查询参数
-                  if (values.queryParams && Array.isArray(values.queryParams)) {
-                    values.queryParams.forEach((param: any) => {
-                      if (param?.key && param?.value) {
-                        config.queryParams![param.key] = param.value;
-                      }
-                    });
-                  }
-
-                  onStartFetch?.(config);
-                }}
-                style={{ width: "100%" }}
-              >
-                开始拉取
+                保存API配置
               </Button>
             </Tooltip>
           </Col>

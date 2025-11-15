@@ -7,7 +7,7 @@ import { SmokeTestRequest, SmokeTestResponse } from "../../types";
 interface SmokeTestButtonProps {
   apiUrl: string;
   headers: Record<string, string>;
-  queryParams?: Record<string, string>;
+  queryParams?: Array<{ key: string; value: string }>;
   dataPath?: string;
   disabled?: boolean;
   onTestComplete?: (result: SmokeTestResponse) => void;
@@ -17,7 +17,7 @@ interface SmokeTestButtonProps {
 const SmokeTestButton: React.FC<SmokeTestButtonProps> = ({
   apiUrl,
   headers,
-  queryParams = {},
+  queryParams = [],
   dataPath,
   disabled = false,
   onTestComplete,

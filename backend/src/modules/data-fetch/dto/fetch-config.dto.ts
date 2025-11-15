@@ -29,9 +29,8 @@ export class CreateFetchConfigDto {
   @IsOptional()
   headers?: Record<string, string>;
 
-  @IsObject()
   @IsOptional()
-  queryParams?: Record<string, string>;
+  queryParams?: Array<{ key: string; value: string }>; // 使用数组格式保持顺序
 
   @IsOptional()
   data?: any;
@@ -74,6 +73,23 @@ export class CreateFetchConfigDto {
   @IsString()
   @IsOptional()
   dataPath?: string;
+
+  @IsString()
+  @IsOptional()
+  referenceTable?: string;
+
+  @IsString()
+  @IsOptional()
+  referenceField?: string;
+
+  @IsObject()
+  @IsOptional()
+  parameterMappings?: Record<string, string>;
+
+  // 注意：fieldMappings 已废弃，改用 field_annotations 表管理
+  // @IsObject()
+  // @IsOptional()
+  // fieldMappings?: Record<string, { mappedName: string; enabled: boolean }>;
 }
 
 export class ExecuteFetchDto {

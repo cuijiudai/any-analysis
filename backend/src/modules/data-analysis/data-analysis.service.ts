@@ -130,7 +130,9 @@ export class DataAnalysisService {
 
     const annotationMap = new Map<string, FieldAnnotation>();
     annotations.forEach(annotation => {
-      annotationMap.set(annotation.fieldName, annotation);
+      // 使用 mappedName 作为键，因为数据库表的列名是 mappedName
+      const key = annotation.mappedName || annotation.fieldName;
+      annotationMap.set(key, annotation);
     });
 
     // 构建查询

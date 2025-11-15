@@ -127,6 +127,12 @@ const MainWorkflowPage: React.FC = () => {
       setCurrentSessionId(targetSessionId || null);
 
       // 保存配置
+      // 记录 queryParams 顺序
+      if (config.queryParams) {
+        const keys = Object.keys(config.queryParams);
+        console.log('[MainWorkflowPage-Fetch] queryParams 键顺序:', keys.join(', '));
+      }
+
       const configResponse = await api.post("/data-fetch/configure", {
         ...config,
         sessionId: targetSessionId,

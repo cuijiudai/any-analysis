@@ -50,7 +50,7 @@ const FetchResultTable: React.FC<FetchResultTableProps> = ({
 
     // 过滤掉系统字段，显示所有业务字段
     const businessFields = Object.keys(sampleItem).filter(key => 
-      !['id', 'session_id', 'page_number', 'data_index', 'created_at'].includes(key)
+      !['id', 'session_id', 'data_hash', 'created_at'].includes(key)
     );
 
     const columns = businessFields.map(key => ({

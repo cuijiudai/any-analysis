@@ -62,6 +62,17 @@ interface DataStats {
   totalFields: number;
   tableSize: string;
   created: string;
+  tableName: string;
+}
+
+interface FieldAnnotation {
+  fieldName: string;
+  label: string;
+  mappedName: string;
+  description?: string;
+  fieldType: string;
+  displayOrder?: number;
+  isVisible?: boolean;
 }
 
 const FetchedDataPreview: React.FC<FetchedDataPreviewProps> = ({
@@ -87,6 +98,7 @@ const FetchedDataPreview: React.FC<FetchedDataPreviewProps> = ({
   const [detailModalVisible, setDetailModalVisible] = useState(false);
   const [selectedRecord, setSelectedRecord] = useState<DataRecord | null>(null);
   const [dataStats, setDataStats] = useState<DataStats | null>(null);
+  const [fieldAnnotations, setFieldAnnotations] = useState<Record<string, FieldAnnotation>>({});
 
   // 加载数据统计
   const loadDataStats = useCallback(async () => {
@@ -99,6 +111,40 @@ const FetchedDataPreview: React.FC<FetchedDataPreviewProps> = ({
       }
     } catch (error) {
       console.error("Failed to load data stats:", error);
+    }
+  }, [sessionId]);
+
+  // 加载字段标注信息
+  const loadFieldAnnotations = useCallback(async () => {
+    if (!sessionId) return;
+
+    try {
+      const response = await api.get(`/field-annotation/fields/${sessionId}`);
+      console.log('[FetchedDataPreview] 字段标注响应:', response.data);
+      if (response.data.success && response.data.fields) {
+        const annotations: Record<string, FieldAnnotation> = {};
+        response.data.fields.forEach((field: any) => {
+          if (field.annotation) {
+            // 主键：使用 mappedName（数据库列名）
+            const mappedNameKey = field.annotation.mappedName || field.name;
+            annotations[mappedNameKey] = field.annotation;
+            
+            // 兼容旧数据：如果数据库表的列名还是旧的 fieldName，也能找到标注
+            const fieldNameKey = field.annotation.fieldName || field.name;
+            if (fieldNameKey !== mappedNameKey) {
+              console.log(`[FetchedDataPreview] 兼容旧数据：${fieldNameKey} -> ${mappedNameKey}`);
+              annotations[fieldNameKey] = field.annotation;
+            }
+            
+            console.log(`[FetchedDataPreview] 字段 ${field.name}: fieldName=${fieldNameKey}, mappedName=${mappedNameKey}, label=${field.annotation.label}`);
+          }
+        });
+        setFieldAnnotations(annotations);
+        console.log('[FetchedDataPreview] 加载字段标注:', annotations);
+        console.log('[FetchedDataPreview] 标注的键:', Object.keys(annotations));
+      }
+    } catch (error) {
+      console.error("Failed to load field annotations:", error);
     }
   }, [sessionId]);
 
@@ -159,29 +205,40 @@ const FetchedDataPreview: React.FC<FetchedDataPreviewProps> = ({
   // 动态生成表格列
   const generateColumns = (sampleRecord: DataRecord) => {
     const systemFields = ["id", "created_at", "updated_at"];
-    const cols = Object.keys(sampleRecord)
-      .filter(key => !systemFields.includes(key))
-      .map(key => ({
-        title: (
-          <Space>
-            <span>{key}</span>
-            <Tooltip title="查看字段详情">
-              <InfoCircleOutlined
-                style={{ cursor: "pointer", color: "#1890ff", fontSize: 12 }}
-                onClick={() => showColumnDetails(key, sampleRecord[key])}
-              />
-            </Tooltip>
-          </Space>
-        ),
-        dataIndex: key,
-        key,
-        ellipsis: {
-          showTitle: false,
-        },
-        sorter: false, // 禁用排序
-        width: 150,
-        // 移除搜索功能
-        render: (value: any, record: DataRecord) => {
+    const tableColumns = Object.keys(sampleRecord).filter(key => !systemFields.includes(key));
+    
+    const cols = tableColumns.map(key => {
+        const annotation = fieldAnnotations[key];
+        const description = annotation?.description;
+
+        return {
+          title: (
+            <Space direction="vertical" size={0}>
+              <Space>
+                <span>{key}</span>
+                <Tooltip title="查看字段详情">
+                  <InfoCircleOutlined
+                    style={{ cursor: "pointer", color: "#1890ff", fontSize: 12 }}
+                    onClick={() => showColumnDetails(key, sampleRecord[key])}
+                  />
+                </Tooltip>
+              </Space>
+              {description && (
+                <Text type="secondary" style={{ fontSize: 11, fontWeight: 'normal' }}>
+                  {description}
+                </Text>
+              )}
+            </Space>
+          ),
+          dataIndex: key,
+          key,
+          ellipsis: {
+            showTitle: false,
+          },
+          sorter: false, // 禁用排序
+          width: 150,
+          // 移除搜索功能
+          render: (value: any, record: DataRecord) => {
           if (value === null || value === undefined) {
             return <Text type="secondary">-</Text>;
           }
@@ -246,7 +303,8 @@ const FetchedDataPreview: React.FC<FetchedDataPreviewProps> = ({
             </span>
           );
         },
-      }));
+      };
+    });
 
     // 添加操作列
     cols.push({
@@ -381,8 +439,9 @@ const FetchedDataPreview: React.FC<FetchedDataPreviewProps> = ({
     if (visible && sessionId) {
       loadData();
       loadDataStats();
+      loadFieldAnnotations();
     }
-  }, [sessionId, visible, loadData, loadDataStats]);
+  }, [sessionId, visible, loadData, loadDataStats, loadFieldAnnotations]);
 
   if (!visible) {
     return null;
@@ -393,29 +452,43 @@ const FetchedDataPreview: React.FC<FetchedDataPreviewProps> = ({
       <Card size="small" style={{ marginBottom: 16 }}>
         {/* 数据统计 */}
         {dataStats && (
-          <Row gutter={16}>
-            <Col span={8}>
-              <Statistic
-                title="总记录数"
-                value={dataStats.totalRecords}
-                suffix="条"
-              />
-            </Col>
-            <Col span={8}>
-              <Statistic
-                title="字段数"
-                value={dataStats.totalFields}
-                suffix="个"
-              />
-            </Col>
-
-            <Col span={8}>
-              <Statistic
-                title="创建时间"
-                value={new Date(dataStats.created).toLocaleString()}
-              />
-            </Col>
-          </Row>
+          <>
+            <Row gutter={16} style={{ marginBottom: 16 }}>
+              <Col span={6}>
+                <Statistic
+                  title="总记录数"
+                  value={dataStats.totalRecords}
+                  suffix="条"
+                />
+              </Col>
+              <Col span={6}>
+                <Statistic
+                  title="字段数"
+                  value={dataStats.totalFields}
+                  suffix="个"
+                />
+              </Col>
+              <Col span={6}>
+                <Statistic
+                  title="创建时间"
+                  value={new Date(dataStats.created).toLocaleString()}
+                />
+              </Col>
+              <Col span={6}>
+                <Statistic
+                  title={
+                    <Tooltip title="数据库表名，可用于 SQL 查询">
+                      <span>
+                        表名 <InfoCircleOutlined style={{ fontSize: 12 }} />
+                      </span>
+                    </Tooltip>
+                  }
+                  value={dataStats.tableName}
+                  valueStyle={{ fontSize: 16 }}
+                />
+              </Col>
+            </Row>
+          </>
         )}
       </Card>
 

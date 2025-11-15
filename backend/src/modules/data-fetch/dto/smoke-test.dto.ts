@@ -20,9 +20,8 @@ export class SmokeTestDto {
   @IsOptional()
   headers?: Record<string, string>;
 
-  @IsObject()
   @IsOptional()
-  queryParams?: Record<string, string>;
+  queryParams?: Array<{ key: string; value: string }>; // 使用数组格式保持顺序
 
   @IsOptional()
   data?: any;

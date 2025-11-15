@@ -42,7 +42,7 @@ export class FetchConfig {
   headers: Record<string, string>;
 
   @Column({ name: 'query_params', type: 'json', nullable: true })
-  queryParams: Record<string, string>;
+  queryParams: Array<{ key: string; value: string }>; // 使用数组格式保持顺序
 
   @Column({ type: 'json', nullable: true })
   data: any;
@@ -77,8 +77,21 @@ export class FetchConfig {
   @Column({ name: 'data_path', type: 'varchar', length: 500, nullable: true })
   dataPath?: string;
 
+  @Column({ name: 'reference_table', type: 'varchar', length: 100, nullable: true })
+  referenceTable?: string;
+
+  @Column({ name: 'reference_field', type: 'varchar', length: 100, nullable: true })
+  referenceField?: string;
+
+  @Column({ name: 'parameter_mappings', type: 'json', nullable: true })
+  parameterMappings?: Record<string, string>; // 参数映射，如 { "code": "${a.code}" }
+
   @CreateDateColumn({ name: 'created_at' })
   createdAt: Date;
+
+  // 注意：field_mappings 字段已从数据库删除，改用 field_annotations 表管理字段配置
+  // 运行时动态从 field_annotations 表加载到 fieldMappings 属性（不持久化）
+  fieldMappings?: Record<string, { mappedName: string; enabled: boolean }>;
 
   // 关联关系
   @OneToOne(() => DataSession, (session) => session.fetchConfig)

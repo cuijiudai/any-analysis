@@ -15,6 +15,10 @@ export class AnnotationItemDto {
 
   @IsOptional()
   @IsString()
+  mappedName?: string; // 映射后的字段名
+
+  @IsOptional()
+  @IsString()
   description?: string;
 
   @IsOptional()
@@ -24,6 +28,14 @@ export class AnnotationItemDto {
   @IsOptional()
   @IsBoolean()
   isVisible?: boolean;
+
+  @IsOptional()
+  @IsBoolean()
+  enabled?: boolean; // 是否启用该字段
+
+  @IsOptional()
+  @IsEnum(FieldType)
+  fieldType?: FieldType; // 字段类型
 }
 
 export class SaveAnnotationDto {

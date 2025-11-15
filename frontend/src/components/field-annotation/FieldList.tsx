@@ -122,7 +122,7 @@ export const FieldList: React.FC<FieldListProps> = ({
             key={field.name}
             style={{
               display: "flex",
-              alignItems: "center",
+              alignItems: "flex-start",
               padding: "12px 16px",
               border: field.annotation
                 ? "1px solid #52c41a"
@@ -192,7 +192,7 @@ export const FieldList: React.FC<FieldListProps> = ({
             </div>
 
             {/* 显示开关 */}
-            <div style={{ minWidth: "50px" }}>
+            <div style={{ minWidth: "50px", paddingTop: "4px" }}>
               <Form.Item
                 name={`${field.name}_isVisible`}
                 valuePropName="checked"
@@ -215,6 +215,7 @@ export const FieldList: React.FC<FieldListProps> = ({
                 display: "flex",
                 alignItems: "center",
                 minWidth: "200px",
+                paddingTop: "4px",
               }}
             >
               <Tooltip
@@ -263,8 +264,8 @@ export const FieldList: React.FC<FieldListProps> = ({
               </div>
             </div>
 
-            {/* 字段标注输入框 */}
-            <div style={{ flex: 1 }}>
+            {/* 字段标注和描述输入框 */}
+            <div style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: '8px' }}>
               <Form.Item
                 name={`${field.name}_label`}
                 rules={[
@@ -274,7 +275,7 @@ export const FieldList: React.FC<FieldListProps> = ({
                 style={{ margin: 0 }}
               >
                 <Input
-                  placeholder="请输入字段的中文标注"
+                  placeholder="请输入字段的中文标注（如：用户姓名、产品编号）"
                   suffix={
                     field.suggestedLabel && (
                       <Tooltip title={`智能建议: ${field.suggestedLabel}`}>
@@ -287,7 +288,7 @@ export const FieldList: React.FC<FieldListProps> = ({
             </div>
 
             {/* 状态标识 */}
-            <div style={{ minWidth: "60px", textAlign: "right" }}>
+            <div style={{ minWidth: "60px", textAlign: "right", paddingTop: "4px" }}>
               {field.annotation && (
                 <Tag color="success" icon={<InfoCircleOutlined />}>
                   已标注

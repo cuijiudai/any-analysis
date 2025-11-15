@@ -14,7 +14,7 @@ export class DynamicTableUtil {
    * 获取安全的字段名（避免与系统字段冲突）
    */
   static getSafeFieldName(fieldName: string): string {
-    const systemFields = ['id', 'session_id', 'page_number', 'data_index', 'data_hash', 'created_at'];
+    const systemFields = ['id', 'session_id', 'data_hash', 'created_at'];
     return systemFields.includes(fieldName.toLowerCase()) 
       ? `data_${fieldName}` 
       : fieldName;
@@ -25,7 +25,7 @@ export class DynamicTableUtil {
    */
   static generateDataHash(data: any): string {
     // 创建一个稳定的数据表示，排除系统字段
-    const systemFields = ['id', 'session_id', 'page_number', 'data_index', 'data_hash', 'created_at'];
+    const systemFields = ['id', 'session_id', 'data_hash', 'created_at'];
     const cleanData: any = {};
     
     if (typeof data === 'object' && data !== null) {
@@ -236,8 +236,6 @@ export class DynamicTableUtil {
       const columns = [
         '`id` BIGINT AUTO_INCREMENT PRIMARY KEY',
         '`session_id` VARCHAR(36) NOT NULL',
-        '`page_number` INT NOT NULL',
-        '`data_index` INT NOT NULL',
         '`data_hash` VARCHAR(64) NOT NULL COMMENT \'数据内容的哈希值，用于去重\'',
       ];
 
@@ -259,7 +257,7 @@ export class DynamicTableUtil {
         CREATE TABLE IF NOT EXISTS \`${tableName}\` (
           ${columns.join(',\n          ')},
           UNIQUE KEY \`unique_session_data\` (\`session_id\`, \`data_hash\`),
-          INDEX \`idx_session_page\` (\`session_id\`, \`page_number\`),
+          INDEX \`idx_data_hash\` (\`data_hash\`),
           INDEX \`idx_created_at\` (\`created_at\`)
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
       `;
@@ -307,7 +305,6 @@ export class DynamicTableUtil {
     tableName: string,
     data: any[],
     sessionId: string,
-    pageNumber: number,
   ): Promise<void> {
     if (!data || data.length === 0) {
       return;
@@ -320,7 +317,7 @@ export class DynamicTableUtil {
       await queryRunner.startTransaction();
 
       // 系统保留字段
-      const systemFields = ['id', 'session_id', 'page_number', 'data_index', 'data_hash', 'created_at'];
+      const systemFields = ['id', 'session_id', 'data_hash', 'created_at'];
       
       // 获取原始数据字段名（排除系统字段）
       const originalDataFields = Object.keys(data[0]).filter(field => !systemFields.includes(field));
@@ -330,7 +327,7 @@ export class DynamicTableUtil {
       const safeFields = originalDataFields.map(field => safeFieldMapping[field]);
       
       // 构建INSERT IGNORE语句，使用安全的字段名，包含data_hash字段
-      const allFields = ['session_id', 'page_number', 'data_index', 'data_hash', ...safeFields];
+      const allFields = ['session_id', 'data_hash', ...safeFields];
       const placeholders = allFields.map(() => '?').join(', ');
       
       const insertSQL = `
@@ -348,8 +345,6 @@ export class DynamicTableUtil {
         
         const values = [
           sessionId,
-          pageNumber,
-          i,
           dataHash,
           ...originalDataFields.map(field => {
             const value = item[field];
@@ -379,8 +374,6 @@ export class DynamicTableUtil {
             
             const safeValues = [
               sessionId,
-              pageNumber,
-              i,
               dataHash,
               ...originalDataFields.map(field => {
                 const value = item[field];

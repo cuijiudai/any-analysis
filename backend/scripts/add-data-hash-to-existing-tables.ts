@@ -18,7 +18,7 @@ const dataSource = new DataSource({
  * 生成数据内容的哈希值，用于去重
  */
 function generateDataHash(data: any): string {
-  const systemFields = ['id', 'session_id', 'page_number', 'data_index', 'data_hash', 'created_at'];
+  const systemFields = ['id', 'session_id', 'data_hash', 'created_at'];
   const cleanData: any = {};
   
   if (typeof data === 'object' && data !== null) {

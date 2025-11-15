@@ -10,6 +10,7 @@ import {
   Col,
   Progress,
   Alert,
+  Tooltip,
 } from "antd";
 import {
   SettingOutlined,
@@ -20,7 +21,9 @@ import {
 import FetchConfigForm from "./FetchConfigForm";
 import DataPreview from "./DataPreview";
 import FetchedDataPreview from "./FetchedDataPreview";
+import FieldSelector from "./FieldSelector";
 import { FetchConfig, SmokeTestResponse } from "../../types";
+import api from "../../services/api";
 
 const { Title, Text } = Typography;
 
@@ -35,6 +38,10 @@ interface FetchStatus {
 
 interface FetchConfigWrapperProps {
   initialValues?: Partial<FetchConfig>;
+  initialFieldMappings?: Record<string, { mappedName: string; enabled: boolean; type?: string; displayOrder?: number; isVisible?: boolean; description?: string; }>; // 初始字段映射
+  currentConfig?: FetchConfig; // 当前配置（从表单实时获取）
+  fieldMappings?: Record<string, { mappedName: string; enabled: boolean; type?: string; displayOrder?: number; isVisible?: boolean; description?: string; }>; // 当前字段映射
+  formValid?: boolean; // 表单是否有效
   onConfigChange?: (config: FetchConfig) => void;
   onSmokeTestComplete?: (result: SmokeTestResponse) => void;
   onStartFetch?: (config: FetchConfig) => void;
@@ -45,10 +52,15 @@ interface FetchConfigWrapperProps {
   onEnterAnnotation?: () => void;
   onEnterDataAnalysis?: () => void;
   sessionId?: string; // 添加sessionId用于显示历史数据
+  onFieldMappingsChange?: (mappings: Record<string, { mappedName: string; enabled: boolean; type?: string; displayOrder?: number; isVisible?: boolean; description?: string; }>) => void;
 }
 
 export const FetchConfigWrapper: React.FC<FetchConfigWrapperProps> = ({
   initialValues,
+  initialFieldMappings,
+  currentConfig,
+  fieldMappings,
+  formValid = false,
   onConfigChange,
   onSmokeTestComplete,
   onStartFetch,
@@ -59,23 +71,75 @@ export const FetchConfigWrapper: React.FC<FetchConfigWrapperProps> = ({
   onEnterAnnotation,
   onEnterDataAnalysis,
   sessionId,
+  onFieldMappingsChange,
 }) => {
+  const [loadedFields, setLoadedFields] = React.useState<Array<{ name: string; type: string; sampleValues: any[] }>>([]);
+  const [loadingFields, setLoadingFields] = React.useState(false);
+  const [isFormValid, setIsFormValid] = React.useState(formValid);
+
+  console.log('[FetchConfigWrapper] initialFieldMappings:', initialFieldMappings);
+  console.log('[FetchConfigWrapper] smokeTestResult:', smokeTestResult);
+  console.log('[FetchConfigWrapper] fetchStatus:', fetchStatus);
+  console.log('[FetchConfigWrapper] currentConfig:', currentConfig);
+  console.log('[FetchConfigWrapper] fieldMappings:', fieldMappings);
+  
+  // 检查模块2的显示条件
+  const shouldShowModule2 = smokeTestResult || fetchStatus?.status === "completed";
+  console.log('[FetchConfigWrapper] 模块2显示条件:', {
+    hasSmokeTestResult: !!smokeTestResult,
+    fetchStatusCompleted: fetchStatus?.status === "completed",
+    shouldShowModule2
+  });
+
+  // 当数据已拉取时，从后端加载字段信息（包括样本数据）
+  React.useEffect(() => {
+    const loadFields = async () => {
+      if (fetchStatus?.status === "completed" && sessionId) {
+        console.log('[FetchConfigWrapper] 加载字段信息（包括样本数据）...');
+        setLoadingFields(true);
+        try {
+          const response = await api.get(`/field-annotation/fields/${sessionId}`);
+          if (response.data.success && response.data.fields) {
+            console.log('[FetchConfigWrapper] 加载到的字段:', response.data.fields);
+            const fields = response.data.fields.map((field: any) => ({
+              name: field.name,
+              type: field.type || 'string',
+              sampleValues: field.sampleValues || [], // 保留完整的样本值数组
+            }));
+            setLoadedFields(fields);
+            console.log('[FetchConfigWrapper] 处理后的字段（含样本数据）:', fields);
+          }
+        } catch (error) {
+          console.error('[FetchConfigWrapper] 加载字段失败:', error);
+        } finally {
+          setLoadingFields(false);
+        }
+      }
+    };
+    loadFields();
+  }, [fetchStatus?.status, sessionId]);
+  
   return (
     <div className="fetch-config-wrapper">
-      <Row gutter={16}>
-        <Col xs={24} lg={10}>
-          <FetchConfigForm
-            initialValues={initialValues}
-            onConfigChange={onConfigChange}
-            onSmokeTestComplete={onSmokeTestComplete}
-            onStartFetch={onStartFetch}
-            onSaveConfig={onSaveConfig}
-            loading={loading}
-          />
-        </Col>
-        <Col xs={24} lg={14}>
-          {/* 拉取进度显示 */}
-          {fetchStatus?.status === "running" && (
+      {/* 配置表单 */}
+      <div style={{ marginBottom: 16 }}>
+        <FetchConfigForm
+          initialValues={initialValues}
+          initialFieldMappings={initialFieldMappings}
+          onConfigChange={onConfigChange}
+          onSmokeTestComplete={onSmokeTestComplete}
+          onStartFetch={onStartFetch}
+          onSaveConfig={onSaveConfig}
+          onFormValidChange={setIsFormValid}
+          loading={loading}
+          onFieldMappingsChange={onFieldMappingsChange}
+        />
+      </div>
+
+      {/* 数据预览和进度 */}
+      <div>
+        {/* 拉取进度显示 */}
+        {fetchStatus?.status === "running" && (
             <Card
               title="数据拉取进度"
               style={{
@@ -177,14 +241,176 @@ export const FetchConfigWrapper: React.FC<FetchConfigWrapperProps> = ({
             </Card>
           )}
 
-          {/* 数据预览 */}
-          {fetchStatus?.status === "completed" && sessionId ? (
-            <FetchedDataPreview sessionId={sessionId} height={500} />
-          ) : (
-            <DataPreview testResult={smokeTestResult || undefined} />
-          )}
-        </Col>
-      </Row>
+        {/* 模块2：数据预览 + 字段配置与标注 */}
+        {/* 显示条件：进行了冒烟测试 或 已经拉取过数据 */}
+        {(smokeTestResult || fetchStatus?.status === "completed") && (
+          <div>
+            {/* 数据预览 */}
+            {fetchStatus?.status === "completed" && sessionId ? (
+              <>
+                <FetchedDataPreview 
+                  sessionId={sessionId} 
+                  height={500}
+                />
+                {/* 字段配置与标注 - 只在已拉取数据时显示 */}
+                {(() => {
+                  const hasFieldMappings = initialFieldMappings && Object.keys(initialFieldMappings).length > 0;
+                  const hasLoadedFields = loadedFields.length > 0;
+                  const shouldShow = hasFieldMappings || hasLoadedFields;
+                  
+                  console.log('[FetchConfigWrapper] FieldSelector 显示条件:', {
+                    hasInitialFieldMappings: !!initialFieldMappings,
+                    keysLength: initialFieldMappings ? Object.keys(initialFieldMappings).length : 0,
+                    hasLoadedFields,
+                    loadedFieldsLength: loadedFields.length,
+                    willShow: shouldShow
+                  });
+                  
+                  if (!shouldShow) return null;
+                  
+                  // 使用 loadedFields（包含样本数据），如果有 initialFieldMappings 则合并配置
+                  let fields = loadedFields;
+                  let value = {};
+                  
+                  if (hasLoadedFields) {
+                    // 如果有 initialFieldMappings，将其配置合并到字段中
+                    if (hasFieldMappings) {
+                      value = initialFieldMappings;
+                      console.log('[FetchConfigWrapper] 使用 loadedFields（含样本数据）+ initialFieldMappings（配置）');
+                    } else {
+                      // 没有 initialFieldMappings，创建默认配置
+                      const defaultMappings: Record<string, any> = {};
+                      loadedFields.forEach((field, index) => {
+                        defaultMappings[field.name] = {
+                          mappedName: field.name,
+                          enabled: true,
+                          type: field.type,
+                          displayOrder: index + 1,
+                          isVisible: true,
+                          description: '',
+                        };
+                      });
+                      value = defaultMappings;
+                      console.log('[FetchConfigWrapper] 使用 loadedFields + 默认配置');
+                    }
+                  } else if (hasFieldMappings) {
+                    // 只有 initialFieldMappings，没有 loadedFields（不应该发生，但作为后备）
+                    fields = Object.keys(initialFieldMappings).map(key => ({
+                      name: key,
+                      type: initialFieldMappings[key].type || 'string',
+                      sampleValues: [] // 空数组而不是 null
+                    }));
+                    value = initialFieldMappings;
+                    console.log('[FetchConfigWrapper] 只有 initialFieldMappings（无样本数据）');
+                  }
+                  
+                  return (
+                    <div style={{ marginTop: 16 }}>
+                      <Card size="small" loading={loadingFields}>
+                        <FieldSelector
+                          fields={fields}
+                          value={value}
+                          onChange={onFieldMappingsChange || (() => {})}
+                          readonly={fetchStatus?.status === 'completed'}
+                        />
+                      </Card>
+                    </div>
+                  );
+                })()}
+              </>
+            ) : (
+              /* DataPreview 内部已经包含 FieldSelector，不需要额外添加 */
+              <DataPreview 
+                testResult={smokeTestResult || undefined}
+                initialFieldMappings={initialFieldMappings}
+                onFieldMappingsChange={onFieldMappingsChange}
+                sessionId={sessionId}
+              />
+            )}
+
+            {/* 操作按钮 */}
+            <Card size="small" style={{ marginTop: 16 }}>
+              <Row gutter={16}>
+                <Col span={12}>
+                  <Tooltip title={!isFormValid ? "请先完成API配置" : ""}>
+                    <Button
+                      block
+                      disabled={!isFormValid}
+                      onClick={() => {
+                        // 使用 currentConfig 或 initialValues
+                        const config = currentConfig || (initialValues as FetchConfig);
+                        if (!config || !config.apiUrl) {
+                          console.warn('[FetchConfigWrapper] 配置为空，无法保存');
+                          return;
+                        }
+                        if (onSaveConfig) {
+                          // 清理不需要的字段
+                          const cleanConfig: FetchConfig = {
+                            apiUrl: config.apiUrl,
+                            method: config.method || 'GET',
+                            headers: config.headers || {},
+                            queryParams: config.queryParams || [],
+                            enablePagination: config.enablePagination || false,
+                            paginationType: config.paginationType,
+                            pageField: config.pageField,
+                            totalField: config.totalField,
+                            pageSize: config.pageSize,
+                            stepSize: config.stepSize,
+                            name: config.name,
+                            dataPath: config.dataPath,
+                            // fieldMappings 通过 WorkflowPage 单独保存到 field_annotations 表
+                          };
+                          onSaveConfig(cleanConfig);
+                        }
+                      }}
+                    >
+                      保存配置
+                    </Button>
+                  </Tooltip>
+                </Col>
+                <Col span={12}>
+                  <Tooltip title={!isFormValid ? "请先完成API配置" : fieldMappings && Object.keys(fieldMappings).length > 0 && Object.values(fieldMappings).filter(m => m.enabled).length === 0 ? "请至少选择一个字段进行入库" : ""}>
+                    <Button
+                      type="primary"
+                      block
+                      loading={loading}
+                      disabled={!isFormValid || (fieldMappings && Object.keys(fieldMappings).length > 0 && Object.values(fieldMappings).filter(m => m.enabled).length === 0)}
+                      onClick={() => {
+                        // 使用 currentConfig 或 initialValues
+                        const config = currentConfig || (initialValues as FetchConfig);
+                        if (!config || !config.apiUrl) {
+                          console.warn('[FetchConfigWrapper] 配置为空，无法开始拉取');
+                          return;
+                        }
+                        if (onStartFetch) {
+                          // 清理不需要的字段
+                          const cleanConfig: FetchConfig = {
+                            apiUrl: config.apiUrl,
+                            method: config.method || 'GET',
+                            headers: config.headers || {},
+                            queryParams: config.queryParams || [],
+                            enablePagination: config.enablePagination || false,
+                            paginationType: config.paginationType,
+                            pageField: config.pageField,
+                            totalField: config.totalField,
+                            pageSize: config.pageSize,
+                            stepSize: config.stepSize,
+                            name: config.name,
+                            dataPath: config.dataPath,
+                          };
+                          onStartFetch(cleanConfig);
+                        }
+                      }}
+                    >
+                      开始拉取
+                    </Button>
+                  </Tooltip>
+                </Col>
+              </Row>
+            </Card>
+          </div>
+        )}
+      </div>
     </div>
   );
 };

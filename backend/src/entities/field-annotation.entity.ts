@@ -33,6 +33,9 @@ export class FieldAnnotation {
   @Column({ type: 'varchar', length: 255 })
   label: string;
 
+  @Column({ name: 'mapped_name', type: 'varchar', length: 255, nullable: true })
+  mappedName: string | null; // 映射后的字段名（用于数据库列名）
+
   @Column({ type: 'text', nullable: true })
   description: string | null;
 
@@ -41,6 +44,9 @@ export class FieldAnnotation {
 
   @Column({ name: 'is_visible', type: 'boolean', default: true })
   isVisible: boolean;
+
+  @Column({ type: 'boolean', default: true })
+  enabled: boolean; // 是否启用该字段（是否入库）
 
   @CreateDateColumn({ name: 'created_at' })
   createdAt: Date;

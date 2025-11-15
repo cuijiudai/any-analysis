@@ -67,19 +67,58 @@ export class FieldAnnotationService {
       where: { sessionId },
     });
 
-    const annotationMap = new Map<string, FieldAnnotation>();
+    // 创建两个映射：fieldName -> annotation 和 mappedName -> annotation
+    const annotationByFieldName = new Map<string, FieldAnnotation>();
+    const annotationByMappedName = new Map<string, FieldAnnotation>();
     annotations.forEach(annotation => {
-      annotationMap.set(annotation.fieldName, annotation);
+      annotationByFieldName.set(annotation.fieldName, annotation);
+      annotationByMappedName.set(annotation.mappedName, annotation);
     });
 
     // 从数据表获取字段信息
     const fields = await this.getFieldsFromDataTable(sessionId);
     
+    // 如果数据表不存在（还没有拉取数据），但有标注信息，则从标注中构建字段列表
+    if (fields.length === 0 && annotations.length > 0) {
+      this.logger.log(`数据表不存在，从标注信息构建字段列表，共 ${annotations.length} 个字段`);
+      const fieldsFromAnnotations: FieldInfo[] = annotations.map(annotation => ({
+        name: annotation.fieldName, // 使用原始字段名
+        type: annotation.fieldType || 'string',
+        suggestedLabel: annotation.label,
+        sampleValues: [],
+        annotation: annotation,
+      }));
+      
+      // 排序
+      fieldsFromAnnotations.sort((a, b) => {
+        const aVisible = a.annotation?.isVisible ?? false;
+        const bVisible = b.annotation?.isVisible ?? false;
+        
+        if (aVisible !== bVisible) {
+          return bVisible ? 1 : -1;
+        }
+        
+        const aOrder = a.annotation?.displayOrder ?? Number.MAX_SAFE_INTEGER;
+        const bOrder = b.annotation?.displayOrder ?? Number.MAX_SAFE_INTEGER;
+        return aOrder - bOrder;
+      });
+      
+      return fieldsFromAnnotations;
+    }
+    
     // 合并字段信息和标注
-    const fieldsWithAnnotations: FieldInfo[] = fields.map(field => ({
-      ...field,
-      annotation: annotationMap.get(field.name),
-    }));
+    // field.name 是数据库列名（mappedName），需要通过 mappedName 查找标注
+    const fieldsWithAnnotations: FieldInfo[] = fields.map(field => {
+      const annotation = annotationByMappedName.get(field.name);
+      this.logger.log(`字段 ${field.name} (数据库列名) -> 原始字段名: ${annotation?.fieldName || field.name}, label: ${annotation?.label}`);
+      return {
+        name: annotation?.fieldName || field.name, // 使用原始字段名，如果找不到标注则使用数据库列名
+        type: field.type,
+        suggestedLabel: field.suggestedLabel,
+        sampleValues: field.sampleValues,
+        annotation: annotation,
+      };
+    });
 
     // 排序逻辑：
     // 1. 先按 isVisible 排序，可见的（true）排在前面
@@ -197,9 +236,12 @@ export class FieldAnnotationService {
     annotations: Array<{
       fieldName: string;
       label: string;
+      mappedName?: string;
       description?: string;
       displayOrder?: number;
       isVisible?: boolean;
+      enabled?: boolean;
+      fieldType?: FieldType | string;
     }>
   ): Promise<FieldAnnotation[]> {
     // 验证会话存在
@@ -214,15 +256,36 @@ export class FieldAnnotationService {
     const savedAnnotations: FieldAnnotation[] = [];
 
     for (const annotationData of annotations) {
-      const annotation = await this.saveAnnotation(
-        sessionId,
-        annotationData.fieldName,
-        annotationData.label,
-        annotationData.description,
-        annotationData.displayOrder,
-        annotationData.isVisible
-      );
-      savedAnnotations.push(annotation);
+      // 查找或创建标注
+      let annotation = await this.fieldAnnotationRepository.findOne({
+        where: { sessionId, fieldName: annotationData.fieldName },
+      });
+
+      if (!annotation) {
+        annotation = this.fieldAnnotationRepository.create({
+          sessionId,
+          fieldName: annotationData.fieldName,
+        });
+      }
+
+      // 更新字段
+      annotation.label = annotationData.label;
+      // 如果没有提供 mappedName，使用原始字段名而不是 label
+      annotation.mappedName = annotationData.mappedName || annotationData.fieldName;
+      annotation.description = annotationData.description || null;
+      annotation.displayOrder = annotationData.displayOrder ?? 0;
+      annotation.isVisible = annotationData.isVisible ?? true;
+      annotation.enabled = annotationData.enabled ?? true;
+      
+      // 处理字段类型
+      if (annotationData.fieldType) {
+        annotation.fieldType = typeof annotationData.fieldType === 'string' 
+          ? this.stringToFieldType(annotationData.fieldType)
+          : annotationData.fieldType;
+      }
+
+      const saved = await this.fieldAnnotationRepository.save(annotation);
+      savedAnnotations.push(saved);
     }
 
     this.logger.log(`批量保存 ${savedAnnotations.length} 个字段标注`);
@@ -360,7 +423,7 @@ export class FieldAnnotationService {
         FROM INFORMATION_SCHEMA.COLUMNS 
         WHERE TABLE_SCHEMA = DATABASE() 
         AND TABLE_NAME = ?
-        AND COLUMN_NAME NOT IN ('id', 'session_id', 'page_number', 'data_index', 'data_hash', 'created_at')
+        AND COLUMN_NAME NOT IN ('id', 'session_id', 'data_hash', 'created_at')
         ORDER BY ORDINAL_POSITION
       `;
       

@@ -27,16 +27,16 @@ const WorkflowSteps: React.FC<WorkflowStepsProps> = ({
   disabled = false,
   completedSteps = [],
 }) => {
-  // 步骤定义
+  // 步骤定义（移除字段标注步骤）
   const steps = [
     {
-      title: "数据拉取",
+      title: "数据配置",
       icon: <SettingOutlined />,
       description: (
         <div style={{ maxWidth: 280 }}>
           <div style={{ marginBottom: 12 }}>
             <Text strong style={{ color: "#1890ff", fontSize: 14 }}>
-              配置API参数并拉取数据
+              配置API参数、字段标注并拉取数据
             </Text>
           </div>
           <div style={{ lineHeight: 1.6 }}>
@@ -47,33 +47,10 @@ const WorkflowSteps: React.FC<WorkflowStepsProps> = ({
               <br />
               • 选择拉取模式和分页设置
               <br />
+              • 配置字段标注和入库字段名
+              <br />
               • 执行冒烟测试验证连接
               <br />• 开始正式数据拉取
-            </Text>
-          </div>
-        </div>
-      ),
-    },
-    {
-      title: "字段标注",
-      icon: <TagsOutlined />,
-      description: (
-        <div style={{ maxWidth: 280 }}>
-          <div style={{ marginBottom: 12 }}>
-            <Text strong style={{ color: "#52c41a", fontSize: 14 }}>
-              为数据字段添加标注
-            </Text>
-          </div>
-          <div style={{ lineHeight: 1.6 }}>
-            <Text type="secondary" style={{ fontSize: 13 }}>
-              • 查看拉取到的数据字段
-              <br />
-              • 为每个字段添加中文标签
-              <br />
-              • 设置字段描述和含义
-              <br />
-              • 使用智能标注建议
-              <br />• 验证标注完整性
             </Text>
           </div>
         </div>
@@ -85,7 +62,7 @@ const WorkflowSteps: React.FC<WorkflowStepsProps> = ({
       description: (
         <div style={{ maxWidth: 280 }}>
           <div style={{ marginBottom: 12 }}>
-            <Text strong style={{ color: "#722ed1", fontSize: 14 }}>
+            <Text strong style={{ color: "#52c41a", fontSize: 14 }}>
               分析和可视化数据
             </Text>
           </div>

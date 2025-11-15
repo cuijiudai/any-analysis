@@ -75,7 +75,7 @@ export class DataFetchService {
       apiUrl,
       method = "GET",
       headers = {},
-      queryParams = {},
+      queryParams = [],
       data,
       pageSize,
     } = smokeTestDto;
@@ -105,10 +105,10 @@ export class DataFetchService {
       });
 
       // 添加前端传递的查询参数（优先级最高）
-      if (queryParams && typeof queryParams === "object") {
-        Object.entries(queryParams).forEach(([key, value]) => {
-          if (key && value !== undefined && value !== null) {
-            requestParams[key] = value;
+      if (queryParams && Array.isArray(queryParams)) {
+        queryParams.forEach(param => {
+          if (param.key && param.value !== undefined && param.value !== null) {
+            requestParams[param.key] = param.value;
           }
         });
       }
@@ -120,7 +120,7 @@ export class DataFetchService {
       );
 
       // 只有在没有检测到任何分页参数且前端没有传递查询参数时，才添加默认分页参数
-      const hasQueryParams = queryParams && Object.keys(queryParams).length > 0;
+      const hasQueryParams = queryParams && Array.isArray(queryParams) && queryParams.length > 0;
 
       this.logger.log(
         `调试信息 - requestParams: ${JSON.stringify(requestParams)}`
@@ -398,6 +398,13 @@ export class DataFetchService {
   ): Promise<FetchConfig> {
     const { sessionId, name, ...configData } = createFetchConfigDto;
 
+    // 记录 queryParams 的键顺序
+    if (configData.queryParams) {
+      const keys = Object.keys(configData.queryParams);
+      this.logger.log(`保存配置 - queryParams 键顺序: ${keys.join(', ')}`);
+      this.logger.log(`保存配置 - queryParams 内容: ${JSON.stringify(configData.queryParams)}`);
+    }
+
     // 验证会话是否存在
     const session = await this.dataSessionRepository.findOne({
       where: { id: sessionId },
@@ -445,6 +452,35 @@ export class DataFetchService {
       throw new NotFoundException(`会话 ${sessionId} 的拉取配置不存在`);
     }
 
+    // 记录 queryParams 的键顺序
+    if (config.queryParams) {
+      const keys = Object.keys(config.queryParams);
+      this.logger.log(`读取配置 - queryParams 键顺序: ${keys.join(', ')}`);
+      this.logger.log(`读取配置 - queryParams 内容: ${JSON.stringify(config.queryParams)}`);
+    }
+
+    // 从 field_annotations 表中加载字段映射
+    const annotations = await this.dataSource.getRepository('FieldAnnotation').find({
+      where: { sessionId },
+    });
+
+    this.logger.log(`getFetchConfig: 从数据库加载了 ${annotations.length} 个字段标注`);
+
+    if (annotations.length > 0) {
+      const fieldMappings: Record<string, { mappedName: string; enabled: boolean }> = {};
+      annotations.forEach((annotation: any) => {
+        fieldMappings[annotation.fieldName] = {
+          mappedName: annotation.mappedName || annotation.label,
+          enabled: annotation.enabled !== undefined ? annotation.enabled : true,
+        };
+        this.logger.log(`  - 字段 ${annotation.fieldName}: enabled=${annotation.enabled}, mappedName=${annotation.mappedName || annotation.label}`);
+      });
+      config.fieldMappings = fieldMappings;
+      this.logger.log(`加载字段映射，共 ${Object.keys(fieldMappings).length} 个字段`);
+    } else {
+      this.logger.warn('getFetchConfig: 没有找到字段标注，将存储所有字段');
+    }
+
     return config;
   }
 
@@ -465,10 +501,14 @@ export class DataFetchService {
     // 获取拉取配置
     const config = await this.getFetchConfig(sessionId);
 
-    const queryRunner = this.dataSource.createQueryRunner();
-    await queryRunner.connect();
-    await queryRunner.startTransaction();
+    // 检查配置中是否有变量引用（${tableName.fieldName}）
+    const variableInfo = this.parseAllVariableReferences(config);
+    if (variableInfo.hasReferences) {
+      return await this.executeFetchWithReferences(sessionId, config, variableInfo.tables);
+    }
 
+    // 不使用外层事务，让每次 insertDataBatch 使用自己的事务
+    // 这样可以实时看到数据插入进度
     try {
       // 第一步：拉取第一页数据分析结构
       this.logger.log("拉取第一页数据进行结构分析...");
@@ -486,14 +526,13 @@ export class DataFetchService {
         requestParams[key] = value;
       });
 
-      // 添加配置中保存的查询参数
-      if (config.queryParams && typeof config.queryParams === "object") {
-        Object.entries(config.queryParams).forEach(([key, value]) => {
-          if (key && value !== undefined && value !== null) {
-            requestParams[key] = value;
-          }
-        });
-      }
+      // 添加配置中保存的查询参数（保持顺序）
+      const normalizedQueryParams = this.normalizeQueryParams(config.queryParams);
+      Object.entries(normalizedQueryParams).forEach(([key, value]) => {
+        if (key && value !== undefined && value !== null) {
+          requestParams[key] = value;
+        }
+      });
 
       // 处理分页参数（如果启用分页）
       let startPageValue = 1; // 默认初始值
@@ -501,9 +540,9 @@ export class DataFetchService {
         // 从配置中获取分页字段的当前值作为初始值
         if (config.method === "GET") {
           // GET请求：从 queryParams 中获取
-          if (config.queryParams && config.queryParams[config.pageField]) {
-            startPageValue =
-              parseInt(config.queryParams[config.pageField]) || 1;
+          const normalizedParams = this.normalizeQueryParams(config.queryParams);
+          if (normalizedParams[config.pageField]) {
+            startPageValue = parseInt(normalizedParams[config.pageField]) || 1;
           } else if (requestParams[config.pageField]) {
             startPageValue = parseInt(requestParams[config.pageField]) || 1;
           }
@@ -630,8 +669,13 @@ export class DataFetchService {
 
       if (!tableSchema) {
         // 第一次拉取：分析数据结构并创建动态表
-        const fieldDefinitions =
-          DynamicTableUtil.analyzeDataStructure(firstPageData);
+        let fieldDefinitions = DynamicTableUtil.analyzeDataStructure(firstPageData);
+
+        // 如果配置了字段映射，应用过滤和重命名
+        if (config.fieldMappings && Object.keys(config.fieldMappings).length > 0) {
+          fieldDefinitions = this.applyFieldMappings(fieldDefinitions, config.fieldMappings);
+          this.logger.log(`应用字段映射，保留 ${Object.keys(fieldDefinitions).length} 个字段`);
+        }
 
         this.logger.log(`创建动态表: ${tableName}`);
         await DynamicTableUtil.createDynamicTable(
@@ -647,18 +691,26 @@ export class DataFetchService {
           tableName,
           fieldDefinitions,
         });
-        await queryRunner.manager.save(tableSchema);
+        await this.dataTableSchemaRepository.save(tableSchema);
       } else {
         this.logger.log(`使用已存在的动态表: ${tableName}`);
       }
 
-      // 插入第一页数据
+      // 插入第一页数据（应用字段映射）
+      this.logger.log(`准备插入第一页数据，原始数据数量: ${firstPageData.length}`);
+      this.logger.log(`config.fieldMappings 是否存在: ${!!config.fieldMappings}`);
+      
+      const filteredFirstPageData = config.fieldMappings
+        ? this.filterAndRenameData(firstPageData, config.fieldMappings)
+        : firstPageData;
+      
+      this.logger.log(`过滤后的第一页数据数量: ${filteredFirstPageData.length}`);
+      
       await DynamicTableUtil.insertDataBatch(
         this.dataSource,
         tableName,
-        firstPageData,
-        sessionId,
-        1
+        filteredFirstPageData,
+        sessionId
       );
 
       // 查询实际插入的记录数（因为可能有重复数据被跳过）
@@ -684,14 +736,13 @@ export class DataFetchService {
           let pageParams = { ...requestParams };
           let pageRequestData = config.data;
 
-          // 确保配置中的查询参数也包含在分页请求中
-          if (config.queryParams && typeof config.queryParams === "object") {
-            Object.entries(config.queryParams).forEach(([key, value]) => {
-              if (key && value !== undefined && value !== null) {
-                pageParams[key] = value;
-              }
-            });
-          }
+          // 确保配置中的查询参数也包含在分页请求中（保持顺序）
+          const normalizedQueryParams = this.normalizeQueryParams(config.queryParams);
+          Object.entries(normalizedQueryParams).forEach(([key, value]) => {
+            if (key && value !== undefined && value !== null) {
+              pageParams[key] = value;
+            }
+          });
 
           // 根据分页方式计算分页参数值
           let pageFieldValue;
@@ -784,12 +835,20 @@ export class DataFetchService {
           }
 
           try {
+            // 应用字段映射
+            this.logger.log(`第${currentPageIndex}页：原始数据数量: ${pageData.length}`);
+            
+            const filteredPageData = config.fieldMappings
+              ? this.filterAndRenameData(pageData, config.fieldMappings)
+              : pageData;
+            
+            this.logger.log(`第${currentPageIndex}页：过滤后数据数量: ${filteredPageData.length}`);
+            
             await DynamicTableUtil.insertDataBatch(
               this.dataSource,
               tableName,
-              pageData,
-              sessionId,
-              currentPageIndex
+              filteredPageData,
+              sessionId
             );
 
             // 重新查询实际的记录数
@@ -821,8 +880,6 @@ export class DataFetchService {
         }
       }
 
-      await queryRunner.commitTransaction();
-
       this.logger.log(
         `数据拉取完成，共处理 ${pagesProcessed} 页，获得 ${totalRecords} 条记录`
       );
@@ -835,7 +892,6 @@ export class DataFetchService {
         pagesProcessed,
       };
     } catch (error) {
-      await queryRunner.rollbackTransaction();
       this.logger.error(`数据拉取失败: ${error.message}`, error.stack);
 
       return {
@@ -845,8 +901,6 @@ export class DataFetchService {
         totalRecords: 0,
         pagesProcessed: 0,
       };
-    } finally {
-      await queryRunner.release();
     }
   }
 
@@ -960,6 +1014,7 @@ export class DataFetchService {
     totalFields: number;
     tableSize: string;
     created: string;
+    tableName: string;
   }> {
     // 检查数据表是否存在
     const tableSchema = await this.dataTableSchemaRepository.findOne({
@@ -1006,6 +1061,7 @@ export class DataFetchService {
         tableSize,
         created:
           tableSchema.createdAt?.toISOString() || new Date().toISOString(),
+        tableName: tableSchema.tableName,
       };
     } catch (error) {
       this.logger.error(`获取数据统计失败: ${error.message}`);
@@ -1209,6 +1265,553 @@ export class DataFetchService {
       this.logger.warn("响应数据格式不识别，使用原始数据");
       return [responseData];
     }
+  }
+
+  /**
+   * 执行带参数引用的数据拉取
+   * 支持引用多个表，循环遍历所有组合进行拉取
+   */
+  private async executeFetchWithReferences(
+    sessionId: string,
+    config: FetchConfig,
+    tables: Map<string, Set<string>>
+  ): Promise<{
+    success: boolean;
+    message: string;
+    sessionId: string;
+    totalRecords?: number;
+    pagesProcessed?: number;
+  }> {
+    this.logger.log(`开始执行带参数引用的数据拉取，会话ID: ${sessionId}`);
+    this.logger.log(`引用的表: ${Array.from(tables.keys()).join(', ')}`);
+
+    // 获取所有引用表的数据
+    const tableDataMap = new Map<string, any[]>();
+    for (const [tableName, fields] of tables.entries()) {
+      const data = await this.getReferenceTableValues(tableName, Array.from(fields));
+      tableDataMap.set(tableName, data);
+      this.logger.log(`从表 ${tableName} 获取到 ${data.length} 条记录`);
+    }
+
+    // 生成所有可能的组合
+    const combinations = this.generateCombinations(tableDataMap);
+    this.logger.log(`共生成 ${combinations.length} 个数据组合，将循环拉取`);
+
+    if (combinations.length === 0) {
+      throw new BadRequestException('引用表中没有数据');
+    }
+
+    // 不使用外层事务，让每次 insertDataBatch 使用自己的事务
+    // 这样可以实时看到数据插入进度
+    try {
+      // 第一步：使用第一个组合拉取并分析结构
+      const firstCombination = combinations[0];
+      const firstConfig = this.replaceVariablesInConfig(config, firstCombination);
+
+      this.logger.log('拉取第一条数据进行结构分析...');
+
+      const parsedUrl = new URL(firstConfig.apiUrl);
+      const baseUrl = `${parsedUrl.protocol}//${parsedUrl.host}${parsedUrl.pathname}`;
+
+      let requestParams: Record<string, any> = {};
+      let requestData = firstConfig.data;
+
+      parsedUrl.searchParams.forEach((value, key) => {
+        requestParams[key] = value;
+      });
+
+      const normalizedQueryParams = this.normalizeQueryParams(firstConfig.queryParams);
+      Object.entries(normalizedQueryParams).forEach(([key, value]) => {
+        if (key && value !== undefined && value !== null) {
+          requestParams[key] = value;
+        }
+      });
+
+      const firstPageResponse = await this.httpClientService.request({
+        url: baseUrl,
+        method: firstConfig.method as any,
+        headers: firstConfig.headers || {},
+        params: requestParams,
+        data: requestData,
+        timeout: 0,
+        retries: 2,
+      });
+
+      let firstPageData: any[] = [];
+      const responseData = firstPageResponse.data;
+
+      if (firstConfig.dataPath) {
+        try {
+          const extractedData = this.extractDataByPath(responseData, firstConfig.dataPath);
+          if (Array.isArray(extractedData)) {
+            firstPageData = extractedData;
+          } else {
+            firstPageData = [extractedData];
+          }
+        } catch (error) {
+          this.logger.warn(`数据路径提取失败: ${error.message}，使用默认逻辑`);
+          firstPageData = this.extractDataWithDefaultLogic(responseData, 0);
+        }
+      } else {
+        firstPageData = this.extractDataWithDefaultLogic(responseData, 0);
+      }
+
+      if (firstPageData.length === 0) {
+        throw new BadRequestException('API返回空数据');
+      }
+
+      // 创建或获取动态表
+      const tableName = DynamicTableUtil.generateTableName(sessionId);
+      let tableSchema = await this.dataTableSchemaRepository.findOne({
+        where: { sessionId, tableName },
+      });
+
+      if (!tableSchema) {
+        let fieldDefinitions = DynamicTableUtil.analyzeDataStructure(firstPageData);
+        
+        // 如果配置了字段映射，应用过滤和重命名
+        if (config.fieldMappings && Object.keys(config.fieldMappings).length > 0) {
+          fieldDefinitions = this.applyFieldMappings(fieldDefinitions, config.fieldMappings);
+          this.logger.log(`应用字段映射，保留 ${Object.keys(fieldDefinitions).length} 个字段`);
+        }
+        
+        this.logger.log(`创建动态表: ${tableName}`);
+        await DynamicTableUtil.createDynamicTable(
+          this.dataSource,
+          tableName,
+          fieldDefinitions,
+          sessionId
+        );
+
+        tableSchema = this.dataTableSchemaRepository.create({
+          sessionId,
+          tableName,
+          fieldDefinitions,
+        });
+        await this.dataTableSchemaRepository.save(tableSchema);
+      } else {
+        this.logger.log(`使用已存在的动态表: ${tableName}`);
+      }
+
+      // 插入第一条引用数据的结果（应用字段映射）
+      const filteredFirstPageData = config.fieldMappings
+        ? this.filterAndRenameData(firstPageData, config.fieldMappings)
+        : firstPageData;
+      
+      await DynamicTableUtil.insertDataBatch(
+        this.dataSource,
+        tableName,
+        filteredFirstPageData,
+        sessionId
+      );
+
+      let totalRecords = firstPageData.length;
+      let pagesProcessed = 1;
+
+      // 第二步：循环处理剩余的组合
+      for (let i = 1; i < combinations.length; i++) {
+        const combination = combinations[i];
+        const loopConfig = this.replaceVariablesInConfig(config, combination);
+
+        this.logger.log(`处理第 ${i + 1}/${combinations.length} 个组合...`);
+
+        try {
+          // 重新构建请求参数
+          let loopParams: Record<string, any> = {};
+          let loopRequestData = loopConfig.data;
+
+          const loopParsedUrl = new URL(loopConfig.apiUrl);
+          loopParsedUrl.searchParams.forEach((value, key) => {
+            loopParams[key] = value;
+          });
+
+          const normalizedQueryParams = this.normalizeQueryParams(loopConfig.queryParams);
+          Object.entries(normalizedQueryParams).forEach(([key, value]) => {
+            if (key && value !== undefined && value !== null) {
+              loopParams[key] = value;
+            }
+          });
+
+          const loopResponse = await this.httpClientService.request({
+            url: `${loopParsedUrl.protocol}//${loopParsedUrl.host}${loopParsedUrl.pathname}`,
+            method: loopConfig.method as any,
+            headers: loopConfig.headers || {},
+            params: loopParams,
+            data: loopRequestData,
+            timeout: 0,
+            retries: 2,
+          });
+
+          let loopData: any[] = [];
+          const loopResponseData = loopResponse.data;
+
+          if (loopConfig.dataPath) {
+            try {
+              const extractedData = this.extractDataByPath(loopResponseData, loopConfig.dataPath);
+              if (Array.isArray(extractedData)) {
+                loopData = extractedData;
+              } else {
+                loopData = [extractedData];
+              }
+            } catch (error) {
+              this.logger.warn(`第 ${i + 1} 条数据路径提取失败: ${error.message}，使用默认逻辑`);
+              loopData = this.extractDataWithDefaultLogic(loopResponseData, 0);
+            }
+          } else {
+            loopData = this.extractDataWithDefaultLogic(loopResponseData, 0);
+          }
+
+          if (loopData.length > 0) {
+            // 应用字段映射
+            const filteredLoopData = config.fieldMappings
+              ? this.filterAndRenameData(loopData, config.fieldMappings)
+              : loopData;
+            
+            await DynamicTableUtil.insertDataBatch(
+              this.dataSource,
+              tableName,
+              filteredLoopData,
+              sessionId
+            );
+            totalRecords += loopData.length;
+            pagesProcessed++;
+          }
+
+          // 添加延迟避免请求过于频繁
+          await new Promise(resolve => setTimeout(resolve, 200));
+        } catch (error) {
+          this.logger.warn(`处理第 ${i + 1} 个组合失败: ${error.message}，跳过`);
+        }
+      }
+
+      this.logger.log(
+        `带参数引用的数据拉取完成，共处理 ${pagesProcessed} 个组合，获得 ${totalRecords} 条记录`
+      );
+
+      return {
+        success: true,
+        message: `数据拉取完成，共获得 ${totalRecords} 条记录`,
+        sessionId,
+        totalRecords,
+        pagesProcessed,
+      };
+    } catch (error) {
+      this.logger.error(`带参数引用的数据拉取失败: ${error.message}`, error.stack);
+
+      return {
+        success: false,
+        message: `数据拉取失败: ${error.message}`,
+        sessionId,
+        totalRecords: 0,
+        pagesProcessed: 0,
+      };
+    }
+  }
+
+  /**
+   * 解析所有字符串中的变量引用，提取所有引用的表和字段
+   * 支持在字符串任意位置使用 ${tableName.fieldName}
+   * 例如: "(SECUCODE=\"${a.code}.SZ\")(END_DATE='${b.date}')"
+   */
+  private parseAllVariableReferences(config: FetchConfig): {
+    tables: Map<string, Set<string>>; // tableName -> Set<fieldName>
+    hasReferences: boolean;
+  } {
+    const tables = new Map<string, Set<string>>();
+    
+    // 正则表达式匹配 ${tableName.fieldName}
+    const variablePattern = /\$\{([^.]+)\.([^}]+)\}/g;
+
+    const extractVariables = (value: any) => {
+      if (typeof value === 'string') {
+        let match;
+        while ((match = variablePattern.exec(value)) !== null) {
+          const [, tableName, fieldName] = match;
+          if (!tables.has(tableName)) {
+            tables.set(tableName, new Set());
+          }
+          tables.get(tableName)!.add(fieldName);
+        }
+      } else if (typeof value === 'object' && value !== null) {
+        if (Array.isArray(value)) {
+          value.forEach(item => extractVariables(item));
+        } else {
+          Object.values(value).forEach(v => extractVariables(v));
+        }
+      }
+    };
+
+    // 从所有配置字段中提取变量
+    extractVariables(config.apiUrl);
+    extractVariables(config.queryParams);
+    extractVariables(config.headers);
+    extractVariables(config.data);
+
+    return {
+      tables,
+      hasReferences: tables.size > 0,
+    };
+  }
+
+  /**
+   * 从引用表中获取字段值
+   * 支持通过会话名称或表名查找
+   */
+  private async getReferenceTableValues(
+    tableNameOrSessionName: string,
+    fields: string[]
+  ): Promise<Record<string, any>[]> {
+    try {
+      // 首先尝试通过会话名称查找
+      const session = await this.dataSessionRepository.findOne({
+        where: { name: tableNameOrSessionName },
+      });
+
+      let actualTableName = tableNameOrSessionName;
+
+      if (session) {
+        // 找到会话，使用会话ID生成的表名
+        const tableSchema = await this.dataTableSchemaRepository.findOne({
+          where: { sessionId: session.id },
+        });
+        if (tableSchema) {
+          actualTableName = tableSchema.tableName;
+        }
+      } else {
+        // 没找到会话，尝试通过表名模糊匹配
+        const allSchemas = await this.dataTableSchemaRepository.find();
+        const tableSchema = allSchemas.find(schema => 
+          schema.tableName.includes(tableNameOrSessionName) || 
+          schema.tableName === tableNameOrSessionName
+        );
+        if (tableSchema) {
+          actualTableName = tableSchema.tableName;
+        }
+      }
+
+      // 执行查询
+      const query = `SELECT ${fields.map(f => `\`${f}\``).join(', ')} FROM \`${actualTableName}\``;
+      this.logger.log(`执行查询: ${query}`);
+      const result = await this.dataSource.query(query);
+      
+      if (result.length === 0) {
+        this.logger.warn(`表 ${actualTableName} 中没有数据`);
+      }
+      
+      return result;
+    } catch (error) {
+      this.logger.error(`从引用表 ${tableNameOrSessionName} 获取数据失败: ${error.message}`);
+      throw new BadRequestException(
+        `引用的会话或表 "${tableNameOrSessionName}" 不存在，或字段 [${fields.join(', ')}] 不存在`
+      );
+    }
+  }
+
+  /**
+   * 生成所有表数据的笛卡尔积组合
+   * 例如: tableA有2条记录，tableB有3条记录，则生成6个组合
+   */
+  private generateCombinations(
+    tableDataMap: Map<string, any[]>
+  ): Map<string, Record<string, any>>[] {
+    const tables = Array.from(tableDataMap.entries());
+    
+    if (tables.length === 0) {
+      return [];
+    }
+
+    // 递归生成笛卡尔积
+    const generateCartesian = (index: number, current: Map<string, Record<string, any>>): Map<string, Record<string, any>>[] => {
+      if (index === tables.length) {
+        return [new Map(current)];
+      }
+
+      const [tableName, tableData] = tables[index];
+      const results: Map<string, Record<string, any>>[] = [];
+
+      for (const row of tableData) {
+        const newCurrent = new Map(current);
+        newCurrent.set(tableName, row);
+        results.push(...generateCartesian(index + 1, newCurrent));
+      }
+
+      return results;
+    };
+
+    return generateCartesian(0, new Map());
+  }
+
+  /**
+   * 替换配置中的所有变量引用
+   * 支持在字符串任意位置使用 ${tableName.fieldName}
+   */
+  private replaceVariablesInConfig(
+    config: FetchConfig,
+    combination: Map<string, Record<string, any>>
+  ): FetchConfig {
+    const newConfig = { ...config };
+
+    // 替换 URL 中的变量
+    newConfig.apiUrl = this.replaceVariablesInString(config.apiUrl, combination);
+
+    // 替换查询参数中的变量
+    if (config.queryParams && Array.isArray(config.queryParams)) {
+      newConfig.queryParams = config.queryParams.map(param => ({
+        key: param.key,
+        value: this.replaceVariablesInString(param.value, combination)
+      }));
+    }
+
+    // 替换请求头中的变量
+    if (config.headers) {
+      newConfig.headers = {};
+      for (const [key, value] of Object.entries(config.headers)) {
+        newConfig.headers[key] = this.replaceVariablesInString(value, combination);
+      }
+    }
+
+    // 替换请求体中的变量
+    if (config.data) {
+      newConfig.data = this.replaceVariablesInValue(config.data, combination);
+    }
+
+    return newConfig;
+  }
+
+  /**
+   * 替换字符串中的所有变量引用
+   * 支持: "(SECUCODE=\"${a.code}.SZ\")(END_DATE='${b.date}')"
+   */
+  private replaceVariablesInString(
+    str: string,
+    combination: Map<string, Record<string, any>>
+  ): string {
+    if (!str || typeof str !== 'string') {
+      return str;
+    }
+
+    let result = str;
+    const variablePattern = /\$\{([^.]+)\.([^}]+)\}/g;
+
+    result = result.replace(variablePattern, (match, tableName, fieldName) => {
+      const tableData = combination.get(tableName);
+      if (tableData && tableData[fieldName] !== undefined && tableData[fieldName] !== null) {
+        return String(tableData[fieldName]);
+      }
+      // 如果找不到对应的值，保留原始变量
+      this.logger.warn(`变量 ${match} 未找到对应的值`);
+      return match;
+    });
+
+    return result;
+  }
+
+  /**
+   * 替换任意类型值中的变量引用
+   */
+  private replaceVariablesInValue(
+    value: any,
+    combination: Map<string, Record<string, any>>
+  ): any {
+    if (typeof value === 'string') {
+      return this.replaceVariablesInString(value, combination);
+    } else if (Array.isArray(value)) {
+      return value.map(item => this.replaceVariablesInValue(item, combination));
+    } else if (typeof value === 'object' && value !== null) {
+      const result: any = {};
+      for (const [key, val] of Object.entries(value)) {
+        result[key] = this.replaceVariablesInValue(val, combination);
+      }
+      return result;
+    }
+    return value;
+  }
+
+  /**
+   * 应用字段映射：过滤和重命名字段
+   */
+  private applyFieldMappings(
+    fieldDefinitions: any,
+    fieldMappings: Record<string, { mappedName: string; enabled: boolean }>
+  ): any {
+    const result: any = {};
+
+    for (const [originalName, definition] of Object.entries(fieldDefinitions)) {
+      const mapping = fieldMappings[originalName];
+      
+      // 如果字段被禁用，跳过
+      if (mapping && !mapping.enabled) {
+        continue;
+      }
+
+      // 使用映射后的名称，如果没有映射则使用原名称
+      const mappedName = mapping?.mappedName || originalName;
+      result[mappedName] = definition;
+    }
+
+    return result;
+  }
+
+  /**
+   * 根据字段映射过滤和重命名数据
+   */
+  private filterAndRenameData(
+    data: any[],
+    fieldMappings: Record<string, { mappedName: string; enabled: boolean }>
+  ): any[] {
+    if (!fieldMappings || Object.keys(fieldMappings).length === 0) {
+      this.logger.warn('filterAndRenameData: 没有字段映射，返回原始数据');
+      return data;
+    }
+
+    this.logger.log(`filterAndRenameData: 开始过滤数据，字段映射数量: ${Object.keys(fieldMappings).length}`);
+    this.logger.log(`filterAndRenameData: 字段映射详情: ${JSON.stringify(fieldMappings)}`);
+
+    const result = data.map(item => {
+      const newItem: any = {};
+      
+      for (const [originalName, value] of Object.entries(item)) {
+        const mapping = fieldMappings[originalName];
+        
+        // 如果字段被禁用，跳过
+        if (mapping && !mapping.enabled) {
+          this.logger.log(`filterAndRenameData: 跳过禁用字段 ${originalName}`);
+          continue;
+        }
+
+        // 使用映射后的名称
+        const mappedName = mapping?.mappedName || originalName;
+        newItem[mappedName] = value;
+      }
+
+      return newItem;
+    }).filter(item => Object.keys(item).length > 0); // 过滤掉空对象
+
+    this.logger.log(`filterAndRenameData: 过滤前数据数量: ${data.length}, 过滤后数据数量: ${result.length}`);
+    if (result.length > 0) {
+      this.logger.log(`filterAndRenameData: 过滤后的字段: ${Object.keys(result[0]).join(', ')}`);
+    }
+
+    return result;
+  }
+
+  /**
+   * 规范化查询参数，将数组格式转换为对象格式（用于发送请求）
+   */
+  private normalizeQueryParams(
+    queryParams: Array<{ key: string; value: string }> | undefined
+  ): Record<string, string> {
+    if (!queryParams || !Array.isArray(queryParams)) {
+      return {};
+    }
+
+    const result: Record<string, string> = {};
+    queryParams.forEach(param => {
+      if (param.key && param.value !== undefined && param.value !== null) {
+        result[param.key] = param.value;
+      }
+    });
+    return result;
   }
 
   /**
