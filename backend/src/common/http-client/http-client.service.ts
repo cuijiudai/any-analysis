@@ -1,12 +1,12 @@
-import { Injectable, Logger } from '@nestjs/common';
-import { HttpService } from '@nestjs/axios';
-import { AxiosRequestConfig, AxiosResponse } from 'axios';
-import { firstValueFrom, retry, catchError } from 'rxjs';
-import { throwError } from 'rxjs';
+import { Injectable, Logger } from "@nestjs/common";
+import { HttpService } from "@nestjs/axios";
+import { AxiosRequestConfig, AxiosResponse } from "axios";
+import { firstValueFrom, retry, catchError } from "rxjs";
+import { throwError } from "rxjs";
 
 export interface HttpRequestOptions {
   url: string;
-  method?: 'GET' | 'POST' | 'PUT' | 'DELETE';
+  method?: "GET" | "POST" | "PUT" | "DELETE";
   headers?: Record<string, string>;
   params?: Record<string, any>;
   data?: any;
@@ -35,10 +35,12 @@ export class HttpClientService {
   /**
    * 发送HTTP请求
    */
-  async request<T = any>(options: HttpRequestOptions): Promise<HttpResponse<T>> {
+  async request<T = any>(
+    options: HttpRequestOptions
+  ): Promise<HttpResponse<T>> {
     const {
       url,
-      method = 'GET',
+      method = "GET",
       headers = {},
       params,
       data,
@@ -47,12 +49,19 @@ export class HttpClientService {
       retryDelay = this.defaultRetryDelay,
     } = options;
 
+    // 检测是否为 JSONP 请求
+    const isJsonpRequest = this.isJsonpRequest(url, params);
+
     const config: AxiosRequestConfig = {
       url,
       method,
       headers: {
-        'User-Agent': 'DataFetchAnalysis/1.0',
-        'Accept': 'application/json',
+        "User-Agent":
+          "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Safari/537.36",
+        Accept: isJsonpRequest ? "*/*" : "application/json",
+        "Accept-Language": "zh-CN,zh;q=0.9",
+        "Cache-Control": "no-cache",
+        Pragma: "no-cache",
         ...headers,
       },
       params,
@@ -61,7 +70,17 @@ export class HttpClientService {
       validateStatus: (status) => status < 500, // 只有5xx错误才重试
     };
 
-    this.logger.log(`发送 ${method} 请求到 ${url}`);
+    // 如果是 JSONP 请求，添加回调参数
+    if (isJsonpRequest && method === "GET") {
+      config.params = {
+        ...config.params,
+        cb: `jsonp_callback_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`,
+      };
+    }
+
+    this.logger.log(
+      `发送 ${method} 请求到 ${url}${isJsonpRequest ? " (JSONP)" : ""}`
+    );
     this.logger.debug(`请求配置: ${JSON.stringify(config, null, 2)}`);
 
     try {
@@ -69,8 +88,12 @@ export class HttpClientService {
         retry({
           count: retries,
           delay: (error, retryCount) => {
-            this.logger.warn(`请求失败，第 ${retryCount} 次重试: ${error.message}`);
-            return new Promise(resolve => setTimeout(resolve, retryDelay * retryCount));
+            this.logger.warn(
+              `请求失败，第 ${retryCount} 次重试: ${error.message}`
+            );
+            return new Promise((resolve) =>
+              setTimeout(resolve, retryDelay * retryCount)
+            );
           },
         }),
         catchError((error) => {
@@ -82,10 +105,19 @@ export class HttpClientService {
       const response: AxiosResponse<T> = await firstValueFrom(response$);
 
       this.logger.log(`请求成功: ${response.status} ${response.statusText}`);
-      this.logger.debug(`响应数据: ${JSON.stringify(response.data).substring(0, 500)}...`);
+
+      // 处理 JSONP 响应
+      let processedData = response.data;
+      if (isJsonpRequest && typeof response.data === "string") {
+        processedData = this.parseJsonpResponse(response.data as string) as T;
+      }
+
+      this.logger.debug(
+        `响应数据: ${JSON.stringify(processedData).substring(0, 500)}...`
+      );
 
       return {
-        data: response.data,
+        data: processedData,
         status: response.status,
         statusText: response.statusText,
         headers: response.headers as Record<string, string>,
@@ -98,13 +130,62 @@ export class HttpClientService {
   }
 
   /**
+   * 检测是否为 JSONP 请求
+   */
+  private isJsonpRequest(url: string, params?: Record<string, any>): boolean {
+    // 检查 URL 是否包含常见的 JSONP 域名或路径
+    const jsonpIndicators = [
+      "eastmoney.com",
+      "push2.eastmoney.com",
+      "api/qt/",
+      "callback=",
+      "cb=",
+      "jsonp",
+    ];
+
+    const urlLower = url.toLowerCase();
+    const hasJsonpIndicator = jsonpIndicators.some((indicator) =>
+      urlLower.includes(indicator)
+    );
+
+    // 检查参数中是否有回调参数
+    const hasCallbackParam =
+      params && (params.callback || params.cb || params.jsonp);
+
+    return hasJsonpIndicator || !!hasCallbackParam;
+  }
+
+  /**
+   * 解析 JSONP 响应
+   */
+  private parseJsonpResponse(responseText: string): any {
+    try {
+      // 匹配 JSONP 格式：callback_name({...})
+      const jsonpMatch = responseText.match(
+        /^[a-zA-Z_$][a-zA-Z0-9_$]*\s*\(\s*(.+)\s*\)\s*;?$/
+      );
+      if (jsonpMatch) {
+        this.logger.debug("解析 JSONP 响应格式");
+        const jsonString = jsonpMatch[1];
+        return JSON.parse(jsonString);
+      }
+
+      // 尝试直接解析 JSON
+      return JSON.parse(responseText);
+    } catch (error) {
+      this.logger.warn(`解析 JSONP 响应失败: ${error.message}`);
+      return responseText;
+    }
+  }
+
+  /**
    * GET请求
    */
   async get<T = any>(
     url: string,
-    options?: Omit<HttpRequestOptions, 'url' | 'method'>
+    options?: Omit<HttpRequestOptions, "url" | "method">
   ): Promise<HttpResponse<T>> {
-    return this.request<T>({ ...options, url, method: 'GET' });
+    return this.request<T>({ ...options, url, method: "GET" });
   }
 
   /**
@@ -113,9 +194,9 @@ export class HttpClientService {
   async post<T = any>(
     url: string,
     data?: any,
-    options?: Omit<HttpRequestOptions, 'url' | 'method' | 'data'>
+    options?: Omit<HttpRequestOptions, "url" | "method" | "data">
   ): Promise<HttpResponse<T>> {
-    return this.request<T>({ ...options, url, method: 'POST', data });
+    return this.request<T>({ ...options, url, method: "POST", data });
   }
 
   /**
@@ -124,9 +205,9 @@ export class HttpClientService {
   async put<T = any>(
     url: string,
     data?: any,
-    options?: Omit<HttpRequestOptions, 'url' | 'method' | 'data'>
+    options?: Omit<HttpRequestOptions, "url" | "method" | "data">
   ): Promise<HttpResponse<T>> {
-    return this.request<T>({ ...options, url, method: 'PUT', data });
+    return this.request<T>({ ...options, url, method: "PUT", data });
   }
 
   /**
@@ -134,9 +215,9 @@ export class HttpClientService {
    */
   async delete<T = any>(
     url: string,
-    options?: Omit<HttpRequestOptions, 'url' | 'method'>
+    options?: Omit<HttpRequestOptions, "url" | "method">
   ): Promise<HttpResponse<T>> {
-    return this.request<T>({ ...options, url, method: 'DELETE' });
+    return this.request<T>({ ...options, url, method: "DELETE" });
   }
 
   /**
@@ -162,8 +243,8 @@ export class HttpClientService {
   }> {
     const {
       headers = {},
-      pageParam = 'page',
-      sizeParam = 'size',
+      pageParam = "page",
+      sizeParam = "size",
       startPage = 1,
       endPage,
       pageSize = 20,
@@ -178,7 +259,7 @@ export class HttpClientService {
     let pagesProcessed = 0;
 
     this.logger.log(`开始分页拉取数据: ${baseUrl}`);
-    this.logger.log(`页码范围: ${startPage} - ${endPage || '自动检测'}`);
+    this.logger.log(`页码范围: ${startPage} - ${endPage || "自动检测"}`);
 
     while (true) {
       // 检查是否达到结束页
@@ -190,7 +271,7 @@ export class HttpClientService {
         // 解析URL并保留原有查询参数
         const parsedUrl = new URL(baseUrl);
         const params: Record<string, any> = {};
-        
+
         // 保留原URL中的所有查询参数
         parsedUrl.searchParams.forEach((value, key) => {
           params[key] = value;
@@ -221,10 +302,15 @@ export class HttpClientService {
           pageData = responseData.data;
         } else if (responseData.items && Array.isArray(responseData.items)) {
           pageData = responseData.items;
-        } else if (responseData.results && Array.isArray(responseData.results)) {
+        } else if (
+          responseData.results &&
+          Array.isArray(responseData.results)
+        ) {
           pageData = responseData.results;
         } else {
-          this.logger.warn(`第 ${currentPage} 页数据格式不识别，尝试直接使用响应数据`);
+          this.logger.warn(
+            `第 ${currentPage} 页数据格式不识别，尝试直接使用响应数据`
+          );
           pageData = [responseData];
         }
 
@@ -245,18 +331,22 @@ export class HttpClientService {
           totalRecords = responseData.total;
         }
 
-        this.logger.log(`第 ${currentPage} 页拉取完成，获得 ${pageData.length} 条记录`);
+        this.logger.log(
+          `第 ${currentPage} 页拉取完成，获得 ${pageData.length} 条记录`
+        );
 
         // 如果没有指定结束页，且当前页数据少于页大小，说明已经是最后一页
         if (!endPage && pageData.length < pageSize) {
-          this.logger.log(`第 ${currentPage} 页数据不足 ${pageSize} 条，判断为最后一页`);
+          this.logger.log(
+            `第 ${currentPage} 页数据不足 ${pageSize} 条，判断为最后一页`
+          );
           break;
         }
 
         currentPage++;
 
         // 添加延迟以避免请求过于频繁
-        await new Promise(resolve => setTimeout(resolve, 100));
+        await new Promise((resolve) => setTimeout(resolve, 100));
       } catch (error) {
         this.logger.error(`第 ${currentPage} 页拉取失败: ${error.message}`);
         throw error;
@@ -273,7 +363,9 @@ export class HttpClientService {
       totalPages = Math.ceil(totalRecords / pageSize);
     }
 
-    this.logger.log(`分页拉取完成，共处理 ${pagesProcessed} 页，获得 ${allData.length} 条记录`);
+    this.logger.log(
+      `分页拉取完成，共处理 ${pagesProcessed} 页，获得 ${allData.length} 条记录`
+    );
 
     return {
       allData,
@@ -319,7 +411,7 @@ export class HttpClientService {
       return {
         success: false,
         status: error.response?.status,
-        message: error.message || '连接失败',
+        message: error.message || "连接失败",
         responseTime,
       };
     }
@@ -335,7 +427,7 @@ export class HttpClientService {
       return new Error(`HTTP ${status} ${statusText}: ${JSON.stringify(data)}`);
     } else if (error.request) {
       // 请求已发出但没有收到响应
-      return new Error('网络错误：无法连接到服务器');
+      return new Error("网络错误：无法连接到服务器");
     } else {
       // 其他错误
       return new Error(`请求配置错误: ${error.message}`);

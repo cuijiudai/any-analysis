@@ -19,7 +19,6 @@ import {
   ReloadOutlined,
   SettingOutlined,
   RocketOutlined,
-
 } from "@ant-design/icons";
 import { DataAnalysisWrapper } from "../components/data-analysis/DataAnalysisWrapper";
 // FieldAnnotationForm 已移除，字段标注功能已整合到数据配置步骤
@@ -65,14 +64,20 @@ const WorkflowPage: React.FC = () => {
   const [progressInterval, setProgressInterval] = useState<ReturnType<
     typeof setInterval
   > | null>(null);
-  const [fieldMappings, setFieldMappings] = useState<Record<string, { 
-    mappedName: string; // 入库字段名/数据库列名
-    enabled: boolean;
-    type?: string;
-    displayOrder?: number;
-    isVisible?: boolean;
-    label?: string; // 中文描述/显示名称
-  }>>({});
+  const [fieldMappings, setFieldMappings] = useState<
+    Record<
+      string,
+      {
+        mappedName: string; // 入库字段名/数据库列名
+        enabled: boolean;
+        type?: string;
+        displayOrder?: number;
+        isVisible?: boolean;
+        label?: string; // 中文描述/显示名称
+        description?: string; // 字段描述
+      }
+    >
+  >({});
 
   // 加载会话信息
   const loadSession = async () => {
@@ -122,79 +127,115 @@ const WorkflowPage: React.FC = () => {
 
   // 加载拉取配置
   const loadFetchConfig = async () => {
-    console.log('[WorkflowPage] loadFetchConfig 开始, sessionId:', sessionId);
+    console.log("[WorkflowPage] loadFetchConfig 开始, sessionId:", sessionId);
     if (!sessionId) {
-      console.log('[WorkflowPage] sessionId 为空，跳过加载');
+      console.log("[WorkflowPage] sessionId 为空，跳过加载");
       return;
     }
 
     try {
       // 加载拉取配置
-      console.log('[WorkflowPage] 请求配置:', `/data-fetch/config/${sessionId}`);
+      console.log(
+        "[WorkflowPage] 请求配置:",
+        `/data-fetch/config/${sessionId}`
+      );
       const configResponse = await api.get(`/data-fetch/config/${sessionId}`);
-      console.log('[WorkflowPage] 加载配置响应:', configResponse.data);
+      console.log("[WorkflowPage] 加载配置响应:", configResponse.data);
       if (configResponse.data.success) {
         const config = configResponse.data.data;
-        console.log('[WorkflowPage] 配置数据:', config);
-        
+        console.log("[WorkflowPage] 配置数据:", config);
+
         // 确保 queryParams 是数组格式
         if (config.queryParams && !Array.isArray(config.queryParams)) {
-          console.warn('[WorkflowPage] queryParams 不是数组，转换为数组格式');
-          config.queryParams = Object.entries(config.queryParams).map(([key, value]) => ({
-            key,
-            value: value as string,
-          }));
+          console.warn("[WorkflowPage] queryParams 不是数组，转换为数组格式");
+          config.queryParams = Object.entries(config.queryParams).map(
+            ([key, value]) => ({
+              key,
+              value: value as string,
+            })
+          );
         }
-        
+
         setCurrentConfig(config);
       }
 
       // 加载字段标注（新的统一数据源）
       try {
-        console.log('[WorkflowPage] 请求字段标注:', `/field-annotation/fields/${sessionId}`);
-        const annotationsResponse = await api.get(`/field-annotation/fields/${sessionId}`);
-        console.log('[WorkflowPage] 字段标注响应:', annotationsResponse.data);
-        if (annotationsResponse.data.success && annotationsResponse.data.fields) {
+        console.log(
+          "[WorkflowPage] 请求字段标注:",
+          `/field-annotation/fields/${sessionId}`
+        );
+        const annotationsResponse = await api.get(
+          `/field-annotation/fields/${sessionId}`
+        );
+        console.log("[WorkflowPage] 字段标注响应:", annotationsResponse.data);
+        if (
+          annotationsResponse.data.success &&
+          annotationsResponse.data.fields
+        ) {
           const fields = annotationsResponse.data.fields;
-          console.log('[WorkflowPage] 加载的字段标注:', fields);
-          
+          console.log("[WorkflowPage] 加载的字段标注:", fields);
+
           // 转换为 fieldMappings 格式
           const mappings: Record<string, any> = {};
           fields.forEach((field: any) => {
-            console.log('[WorkflowPage] 处理字段:', field.name, '有annotation:', !!field.annotation);
+            const fieldName = field.name; // 原始字段名
+            console.log(
+              "[WorkflowPage] 处理字段:",
+              fieldName,
+              "有annotation:",
+              !!field.annotation
+            );
             if (field.annotation) {
-              console.log('[WorkflowPage] annotation内容:', field.annotation);
-              mappings[field.name] = {
-                mappedName: field.annotation.mappedName || field.name, // 如果没有mappedName，使用原始字段名
-                label: field.annotation.label, // 字段标注（中文名称）
-                enabled: field.annotation.enabled !== undefined ? field.annotation.enabled : true,
-                type: field.annotation.fieldType,
-                displayOrder: field.annotation.displayOrder,
-                isVisible: field.annotation.isVisible,
+              console.log("[WorkflowPage] annotation内容:", field.annotation);
+              // 使用原始字段名作为 key
+              mappings[fieldName] = {
+                mappedName: field.annotation.mappedName || fieldName, // 数据库列名
+                label: field.annotation.label || "", // 字段标注（中文名称）
+                enabled:
+                  field.annotation.enabled !== undefined
+                    ? field.annotation.enabled
+                    : true,
+                type: field.annotation.fieldType || field.type,
+                displayOrder: field.annotation.displayOrder || 0,
+                isVisible:
+                  field.annotation.isVisible !== undefined
+                    ? field.annotation.isVisible
+                    : true,
+                description: field.annotation.description,
               };
+              console.log(
+                "[WorkflowPage] 映射结果:",
+                fieldName,
+                "->",
+                mappings[fieldName]
+              );
             } else {
-              console.log('[WorkflowPage] 字段没有annotation，跳过');
+              console.log("[WorkflowPage] 字段没有annotation，跳过");
             }
           });
-          
+
           if (Object.keys(mappings).length > 0) {
-            console.log('[WorkflowPage] 设置 fieldMappings:', mappings);
+            console.log("[WorkflowPage] 设置 fieldMappings:", mappings);
             setFieldMappings(mappings);
           } else {
-            console.log('[WorkflowPage] mappings 为空，不设置 fieldMappings');
+            console.log("[WorkflowPage] mappings 为空，不设置 fieldMappings");
           }
         } else {
-          console.log('[WorkflowPage] 字段标注响应无效或没有 fields');
+          console.log("[WorkflowPage] 字段标注响应无效或没有 fields");
         }
       } catch (annotationError) {
-        console.log('[WorkflowPage] 加载字段标注失败（可能还没有标注）:', annotationError);
+        console.log(
+          "[WorkflowPage] 加载字段标注失败（可能还没有标注）:",
+          annotationError
+        );
       }
     } catch (error: any) {
       // 配置不存在是正常的，不需要报错
-      console.log('[WorkflowPage] 拉取配置不存在，将创建新配置:', error);
+      console.log("[WorkflowPage] 拉取配置不存在，将创建新配置:", error);
     }
-    
-    console.log('[WorkflowPage] loadFetchConfig 完成');
+
+    console.log("[WorkflowPage] loadFetchConfig 完成");
   };
 
   // 初始加载数据（仅在 sessionId 变化时）
@@ -309,49 +350,38 @@ const WorkflowPage: React.FC = () => {
     try {
       setFetchLoading(true);
 
-      console.log('[WorkflowPage] 开始拉取 - fieldMappings:', fieldMappings);
-      console.log('[WorkflowPage] 开始拉取 - config:', config);
+      console.log("[WorkflowPage] 开始拉取 - fieldMappings:", fieldMappings);
+      console.log("[WorkflowPage] 开始拉取 - config:", config);
 
-      // 保存配置（包含 fieldMappings，用于数据过滤）
+      // 准备字段标注数据（只发送用户选择的字段）
+      const fieldAnnotations = fieldMappings
+        ? Object.entries(fieldMappings)
+            .filter(([_, mapping]) => mapping.enabled) // 只发送启用的字段
+            .map(([fieldName, mapping]) => ({
+              fieldName,
+              label: mapping.label || fieldName,
+              mappedName: mapping.mappedName || fieldName,
+              enabled: mapping.enabled,
+              type: mapping.type,
+              displayOrder: mapping.displayOrder,
+              isVisible: mapping.isVisible !== false,
+              description: mapping.description,
+            }))
+        : [];
+
+      // 保存配置（包含 fieldAnnotations）
       const configResponse = await api.post("/data-fetch/configure", {
         ...config,
         sessionId,
-        fieldMappings, // 传递字段映射，后端会用它来过滤数据
+        fieldAnnotations, // 只发送用户选择的字段标注
       });
 
       if (!configResponse.data.success) {
         throw new Error(configResponse.data.error || "保存配置失败");
       }
 
-      // 保存字段标注（如果有）
-      if (fieldMappings && Object.keys(fieldMappings).length > 0) {
-        console.log('[WorkflowPage] 开始拉取前保存字段标注...');
-        console.log('[WorkflowPage] fieldMappings:', fieldMappings);
-        const annotations = Object.entries(fieldMappings).map(([fieldName, mapping]) => {
-          const annotation: any = {
-            fieldName,
-            label: mapping.label || fieldName, // 字段标注（中文名称），如果为空则使用原始字段名
-            mappedName: mapping.mappedName || fieldName, // 入库字段名，如果为空则使用原始字段名
-            enabled: mapping.enabled,
-            displayOrder: mapping.displayOrder,
-            isVisible: mapping.isVisible,
-          };
-          
-          if (mapping.type && mapping.type !== 'null') {
-            annotation.fieldType = mapping.type;
-          }
-          
-          console.log(`[WorkflowPage] 字段 ${fieldName} 的标注:`, annotation);
-          return annotation;
-        });
-
-        const saveResponse = await api.post("/field-annotation/batch-save", {
-          sessionId,
-          annotations,
-        });
-        
-        console.log('[WorkflowPage] 字段标注保存响应:', saveResponse.data);
-      }
+      // 字段标注已经在配置保存时一起处理了
+      console.log("[WorkflowPage] 字段标注已随配置一起保存");
 
       // 开始拉取
       const executeResponse = await api.post("/data-fetch/execute", {
@@ -411,7 +441,7 @@ const WorkflowPage: React.FC = () => {
 
   if (!session) {
     return (
-      <Content style={{ padding: "24px",background:'#fff' }}>
+      <Content style={{ padding: "24px", background: "#fff" }}>
         <Card>
           <div style={{ textAlign: "center", padding: "40px" }}>
             <Text type="secondary">会话不存在或已被删除</Text>
@@ -482,51 +512,58 @@ const WorkflowPage: React.FC = () => {
           onConfigChange={handleConfigChange}
           onSmokeTestComplete={handleSmokeTestComplete}
           onStartFetch={handleStartFetch}
-          onSaveConfig={async config => {
+          onSaveConfig={async (config) => {
             try {
-              console.log('[WorkflowPage] 保存配置 - config:', config);
-              
+              console.log("[WorkflowPage] 保存配置 - config:", config);
+
               // 记录接收到的 queryParams 顺序
               if (config.queryParams && Array.isArray(config.queryParams)) {
-                console.log('[WorkflowPage] 接收到的 queryParams 顺序:', config.queryParams.map((p: any) => p.key).join(', '));
-                console.log('[WorkflowPage] 接收到的 queryParams 内容:', JSON.stringify(config.queryParams));
+                console.log(
+                  "[WorkflowPage] 接收到的 queryParams 顺序:",
+                  config.queryParams.map((p: any) => p.key).join(", ")
+                );
+                console.log(
+                  "[WorkflowPage] 接收到的 queryParams 内容:",
+                  JSON.stringify(config.queryParams)
+                );
               }
 
-              // 保存API配置（不包含 fieldMappings）
+              // 准备字段标注数据（只发送用户选择的字段）
+              const fieldAnnotations = fieldMappings
+                ? Object.entries(fieldMappings)
+                    .filter(([_, mapping]) => mapping.enabled) // 只发送启用的字段
+                    .map(([fieldName, mapping]) => ({
+                      fieldName,
+                      label: mapping.label || fieldName,
+                      mappedName: mapping.mappedName || fieldName,
+                      enabled: mapping.enabled,
+                      type: mapping.type,
+                      displayOrder: mapping.displayOrder,
+                      isVisible: mapping.isVisible !== false,
+                      description: mapping.description,
+                    }))
+                : [];
+
+              // 保存API配置（包含 fieldAnnotations）
               await api.post("/data-fetch/configure", {
                 ...config,
                 sessionId,
+                fieldAnnotations, // 只发送用户选择的字段标注
               });
 
-              // 如果有字段映射，保存字段标注到 field_annotations 表
-              if (fieldMappings && Object.keys(fieldMappings).length > 0) {
-                console.log('[WorkflowPage] 保存字段标注 - fieldMappings:', fieldMappings);
-                
-                const annotations = Object.entries(fieldMappings).map(([fieldName, mapping]: [string, any]) => ({
-                  fieldName: fieldName,
-                  label: mapping.label || fieldName, // 中文标签
-                  mappedName: mapping.mappedName || fieldName, // 数据库列名
-                  description: mapping.description,
-                  displayOrder: mapping.displayOrder || 0,
-                  isVisible: mapping.isVisible !== false,
-                  enabled: mapping.enabled !== false,
-                  fieldType: mapping.type,
-                }));
-
-                await api.post('/field-annotation/batch-save', {
-                  sessionId: sessionId,
-                  annotations: annotations,
-                });
-                
-                console.log('[WorkflowPage] 字段标注保存成功');
-              }
+              console.log("[WorkflowPage] 配置和字段标注保存成功");
 
               message.success("配置保存成功");
-              
-              // 重新加载配置
+
+              // 重新加载配置和字段标注
+              console.log("[WorkflowPage] 保存成功，重新加载配置");
               await loadFetchConfig();
               // 重新加载会话信息以更新名称
               await loadSession();
+              console.log(
+                "[WorkflowPage] 重新加载完成，当前 fieldMappings:",
+                fieldMappings
+              );
             } catch (error: any) {
               message.error(`保存失败: ${error.message}`);
             }

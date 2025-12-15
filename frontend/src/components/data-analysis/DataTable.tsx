@@ -10,7 +10,6 @@ import {
   Tag,
   Dropdown,
   Checkbox,
-  Menu,
   InputNumber,
   Modal,
   Input,
@@ -152,13 +151,13 @@ export const DataTable: React.FC<DataTableProps> = ({
   const [sorts, setSorts] = useState<SortCondition[]>([]);
 
   const [selectedRowKeys, setSelectedRowKeys] = useState<React.Key[]>([]);
-  
+
   // 列显示/隐藏状态
   const [visibleColumns, setVisibleColumns] = useState<string[]>([]);
-  
+
   // 列顺序状态
   const [columnOrder, setColumnOrder] = useState<string[]>([]);
-  
+
   // 列宽状态
   const [columnWidths, setColumnWidths] = useState<Record<string, number>>({});
 
@@ -228,34 +227,36 @@ export const DataTable: React.FC<DataTableProps> = ({
         const loadedFields = response.data.fields || [];
         setFields(loadedFields);
         setTotal(response.data.total || 0);
-        
+
         // 初始化列显示状态（如果还没有初始化）
         if (visibleColumns.length === 0 && loadedFields.length > 0) {
           // 排序逻辑：
           // 1. 先按 isVisible 排序，可见的（true）排在前面
           // 2. 再按 displayOrder 排序，数字越小越靠前
-          const sortedFields = [...loadedFields].sort((a: FieldInfo, b: FieldInfo) => {
-            const visibleA = a.annotation?.isVisible !== false;
-            const visibleB = b.annotation?.isVisible !== false;
-            
-            // 先按可见性排序
-            if (visibleA !== visibleB) {
-              return visibleB ? 1 : -1; // true 排在前面
+          const sortedFields = [...loadedFields].sort(
+            (a: FieldInfo, b: FieldInfo) => {
+              const visibleA = a.annotation?.isVisible !== false;
+              const visibleB = b.annotation?.isVisible !== false;
+
+              // 先按可见性排序
+              if (visibleA !== visibleB) {
+                return visibleB ? 1 : -1; // true 排在前面
+              }
+
+              // 可见性相同，按 displayOrder 排序
+              const orderA = a.annotation?.displayOrder ?? 999;
+              const orderB = b.annotation?.displayOrder ?? 999;
+              return orderA - orderB;
             }
-            
-            // 可见性相同，按 displayOrder 排序
-            const orderA = a.annotation?.displayOrder ?? 999;
-            const orderB = b.annotation?.displayOrder ?? 999;
-            return orderA - orderB;
-          });
-          
+          );
+
           const fieldNames = sortedFields.map((f: FieldInfo) => f.name);
-          
+
           // 根据字段标注的 isVisible 设置可见列
           const visibleFieldNames = sortedFields
             .filter((f: FieldInfo) => f.annotation?.isVisible !== false)
             .map((f: FieldInfo) => f.name);
-          
+
           setColumnOrder(fieldNames);
           setVisibleColumns(visibleFieldNames);
         }
@@ -324,10 +325,12 @@ export const DataTable: React.FC<DataTableProps> = ({
       });
 
       if (response.data.success) {
-        // 创建CSV内容
+        // 创建CSV内容，使用当前表格显示的列顺序和可见性
         const csvContent = generateCSV(
           response.data.data,
-          response.data.fields
+          response.data.fields,
+          visibleColumns,
+          columnOrder
         );
 
         // 下载文件
@@ -357,10 +360,26 @@ export const DataTable: React.FC<DataTableProps> = ({
   };
 
   // 生成CSV内容
-  const generateCSV = (data: any[], fields: FieldInfo[]): string => {
-    const headers = fields.map((field) => field.label).join(",");
+  const generateCSV = (
+    data: any[],
+    fields: FieldInfo[],
+    visibleColumns: string[],
+    columnOrder: string[]
+  ): string => {
+    // 按照当前表格显示的列顺序和可见性过滤字段
+    const orderedVisibleFields = columnOrder
+      .map((name) => fields.find((f) => f.name === name))
+      .filter(
+        (f): f is FieldInfo =>
+          f !== undefined && visibleColumns.includes(f.name)
+      );
+
+    // 生成表头（使用字段的标签）
+    const headers = orderedVisibleFields.map((field) => field.label).join(",");
+
+    // 生成数据行
     const rows = data.map((row) =>
-      fields
+      orderedVisibleFields
         .map((field) => {
           const value = row[field.name];
           // 处理包含逗号或引号的值
@@ -402,7 +421,7 @@ export const DataTable: React.FC<DataTableProps> = ({
         message.success("视图保存成功");
         setSaveViewModalVisible(false);
         setViewName("");
-        
+
         // 通知父组件刷新视图列表
         onViewsChange?.();
       }
@@ -415,23 +434,25 @@ export const DataTable: React.FC<DataTableProps> = ({
   };
 
   // 处理列宽调整
-  const handleResize = (fieldName: string) => (e: any, { size }: any) => {
-    setColumnWidths(prev => ({
-      ...prev,
-      [fieldName]: size.width,
-    }));
-  };
+  const handleResize =
+    (fieldName: string) =>
+    (e: any, { size }: any) => {
+      setColumnWidths((prev) => ({
+        ...prev,
+        [fieldName]: size.width,
+      }));
+    };
 
   // 构建表格列（根据列顺序和可见性）
   const columns: ColumnsType<any> = useMemo(() => {
     // 按照 columnOrder 排序字段
     const orderedFields = columnOrder
-      .map(name => fields.find(f => f.name === name))
+      .map((name) => fields.find((f) => f.name === name))
       .filter((f): f is FieldInfo => f !== undefined);
-    
+
     // 只显示可见的列
     return orderedFields
-      .filter(field => visibleColumns.includes(field.name))
+      .filter((field) => visibleColumns.includes(field.name))
       .map((field: FieldInfo) => ({
         title: field.label,
         dataIndex: field.name,
@@ -511,17 +532,20 @@ export const DataTable: React.FC<DataTableProps> = ({
             {selectedRowKeys.length > 0 && (
               <Tag color="green">已选择 {selectedRowKeys.length} 行</Tag>
             )}
-            
+
             {onCreateChart && (
               <Button
                 type="primary"
                 icon={<BarChartOutlined />}
                 onClick={onCreateChart}
               >
-                创建图表{totalCount !== undefined && totalCount > 0 && ` (${totalCount}条数据)`}
+                创建图表
+                {totalCount !== undefined &&
+                  totalCount > 0 &&
+                  ` (${totalCount}条数据)`}
               </Button>
             )}
-            
+
             <Button
               icon={<SaveOutlined />}
               onClick={() => setSaveViewModalVisible(true)}
@@ -552,45 +576,55 @@ export const DataTable: React.FC<DataTableProps> = ({
               menu={{
                 items: [
                   {
-                    key: 'columns',
-                    type: 'group',
-                    label: '显示/隐藏列',
+                    key: "columns",
+                    type: "group",
+                    label: "显示/隐藏列",
                     children: [
                       {
-                        key: 'column-settings',
+                        key: "column-settings",
                         label: (
-                          <div 
-                            style={{ padding: '8px 12px', maxHeight: 300, overflowY: 'auto', minWidth: 250 }}
+                          <div
+                            style={{
+                              padding: "8px 12px",
+                              maxHeight: 300,
+                              overflowY: "auto",
+                              minWidth: 250,
+                            }}
                             onClick={(e) => e.stopPropagation()}
                           >
                             <Checkbox
                               checked={visibleColumns.length === fields.length}
-                              indeterminate={visibleColumns.length > 0 && visibleColumns.length < fields.length}
+                              indeterminate={
+                                visibleColumns.length > 0 &&
+                                visibleColumns.length < fields.length
+                              }
                               onChange={(e) => {
                                 e.stopPropagation();
                                 if (e.target.checked) {
-                                  setVisibleColumns(fields.map(f => f.name));
+                                  setVisibleColumns(fields.map((f) => f.name));
                                 } else {
                                   setVisibleColumns([]);
                                 }
                               }}
                               onClick={(e) => e.stopPropagation()}
-                              style={{ marginBottom: 8, fontWeight: 'bold' }}
+                              style={{ marginBottom: 8, fontWeight: "bold" }}
                             >
                               全选/取消全选
                             </Checkbox>
                             {columnOrder.map((fieldName, index) => {
-                              const field = fields.find(f => f.name === fieldName);
+                              const field = fields.find(
+                                (f) => f.name === fieldName
+                              );
                               if (!field) return null;
                               return (
-                                <div 
-                                  key={field.name} 
-                                  style={{ 
+                                <div
+                                  key={field.name}
+                                  style={{
                                     marginBottom: 4,
-                                    display: 'flex',
-                                    alignItems: 'center',
-                                    gap: '8px',
-                                    padding: '4px 0'
+                                    display: "flex",
+                                    alignItems: "center",
+                                    gap: "8px",
+                                    padding: "4px 0",
                                   }}
                                   onClick={(e) => e.stopPropagation()}
                                 >
@@ -601,27 +635,47 @@ export const DataTable: React.FC<DataTableProps> = ({
                                     onChange={(value) => {
                                       if (value === null) return;
                                       const newPosition = value - 1;
-                                      if (newPosition >= 0 && newPosition < columnOrder.length && newPosition !== index) {
+                                      if (
+                                        newPosition >= 0 &&
+                                        newPosition < columnOrder.length &&
+                                        newPosition !== index
+                                      ) {
                                         const newOrder = [...columnOrder];
-                                        const [removed] = newOrder.splice(index, 1);
-                                        newOrder.splice(newPosition, 0, removed);
+                                        const [removed] = newOrder.splice(
+                                          index,
+                                          1
+                                        );
+                                        newOrder.splice(
+                                          newPosition,
+                                          0,
+                                          removed
+                                        );
                                         setColumnOrder(newOrder);
                                       }
                                     }}
                                     onClick={(e) => e.stopPropagation()}
                                     size="small"
-                                    style={{ width: '50px' }}
+                                    style={{ width: "50px" }}
                                     title="输入序号调整顺序"
                                     controls={false}
                                   />
                                   <Checkbox
-                                    checked={visibleColumns.includes(field.name)}
+                                    checked={visibleColumns.includes(
+                                      field.name
+                                    )}
                                     onChange={(e) => {
                                       e.stopPropagation();
                                       if (e.target.checked) {
-                                        setVisibleColumns([...visibleColumns, field.name]);
+                                        setVisibleColumns([
+                                          ...visibleColumns,
+                                          field.name,
+                                        ]);
                                       } else {
-                                        setVisibleColumns(visibleColumns.filter(name => name !== field.name));
+                                        setVisibleColumns(
+                                          visibleColumns.filter(
+                                            (name) => name !== field.name
+                                          )
+                                        );
                                       }
                                     }}
                                     onClick={(e) => e.stopPropagation()}
@@ -637,37 +691,43 @@ export const DataTable: React.FC<DataTableProps> = ({
                       },
                     ],
                   },
-                  { type: 'divider' },
+                  { type: "divider" },
                   {
-                    key: 'reset',
-                    label: '重置为标注设置',
+                    key: "reset",
+                    label: "重置为标注设置",
                     onClick: () => {
-                      const sortedFields = [...fields].sort((a: FieldInfo, b: FieldInfo) => {
-                        const visibleA = a.annotation?.isVisible !== false;
-                        const visibleB = b.annotation?.isVisible !== false;
-                        
-                        if (visibleA !== visibleB) {
-                          return visibleB ? 1 : -1;
+                      const sortedFields = [...fields].sort(
+                        (a: FieldInfo, b: FieldInfo) => {
+                          const visibleA = a.annotation?.isVisible !== false;
+                          const visibleB = b.annotation?.isVisible !== false;
+
+                          if (visibleA !== visibleB) {
+                            return visibleB ? 1 : -1;
+                          }
+
+                          const orderA = a.annotation?.displayOrder ?? 999;
+                          const orderB = b.annotation?.displayOrder ?? 999;
+                          return orderA - orderB;
                         }
-                        
-                        const orderA = a.annotation?.displayOrder ?? 999;
-                        const orderB = b.annotation?.displayOrder ?? 999;
-                        return orderA - orderB;
-                      });
-                      
-                      const fieldNames = sortedFields.map((f: FieldInfo) => f.name);
+                      );
+
+                      const fieldNames = sortedFields.map(
+                        (f: FieldInfo) => f.name
+                      );
                       const visibleFieldNames = sortedFields
-                        .filter((f: FieldInfo) => f.annotation?.isVisible !== false)
+                        .filter(
+                          (f: FieldInfo) => f.annotation?.isVisible !== false
+                        )
                         .map((f: FieldInfo) => f.name);
-                      
+
                       setColumnOrder(fieldNames);
                       setVisibleColumns(visibleFieldNames);
-                      message.success('已重置为标注设置');
+                      message.success("已重置为标注设置");
                     },
                   },
                 ],
               }}
-              trigger={['click']}
+              trigger={["click"]}
             >
               <Button icon={<SettingOutlined />}>
                 列设置 ({visibleColumns.length}/{fields.length})

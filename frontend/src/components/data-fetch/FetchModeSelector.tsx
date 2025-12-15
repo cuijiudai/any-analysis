@@ -9,6 +9,7 @@ import {
   Form,
   Select,
   Space,
+  AutoComplete,
 } from "antd";
 import {
   InfoCircleOutlined,
@@ -74,10 +75,7 @@ const FetchModeSelector: React.FC<FetchModeSelectorProps> = ({
     "totalItems",
   ];
 
-  // 合并建议字段和常见字段
-  const allPageFields = Array.from(
-    new Set([...suggestedPageFields, ...commonPageFields])
-  );
+  // 注释：合并建议字段和常见字段的逻辑已移到 AutoComplete 的 options 中
 
   useEffect(() => {
     setEnablePagination(value);
@@ -195,7 +193,7 @@ const FetchModeSelector: React.FC<FetchModeSelectorProps> = ({
                 label={
                   <span>
                     分页字段
-                    <Tooltip title="选择API中用于表示当前页码或索引的字段名，如 'page', 'offset' 等">
+                    <Tooltip title="输入或选择API中用于表示当前页码或索引的字段名，如 'page', 'pn', 'pageNum', 'offset' 等。支持自定义输入任意字段名。">
                       <InfoCircleOutlined
                         style={{ marginLeft: 4, color: "#999" }}
                       />
@@ -206,51 +204,37 @@ const FetchModeSelector: React.FC<FetchModeSelectorProps> = ({
                 rules={[
                   {
                     required: enablePagination,
-                    message: "启用分页时必须选择分页字段",
+                    message: "启用分页时必须输入分页字段",
                   },
                 ]}
               >
-                <Select
-                  placeholder="选择或输入分页字段名"
+                <AutoComplete
+                  placeholder="输入分页字段名，如: page, pn, pageNum"
                   value={pageField}
                   onChange={handlePageFieldChange}
                   disabled={disabled}
-                  showSearch
                   allowClear
-                  optionFilterProp="children"
-                >
-                  {suggestedPageFields.length > 0 && (
-                    <Option disabled key="suggested-header">
-                      <Text type="secondary" style={{ fontSize: 12 }}>
-                        — 从API中检测到的字段 —
-                      </Text>
-                    </Option>
-                  )}
-                  {suggestedPageFields.map(field => (
-                    <Option key={`suggested-${field}`} value={field}>
-                      <Text strong>{field}</Text>
-                      <Text
-                        type="secondary"
-                        style={{ marginLeft: 8, fontSize: 12 }}
-                      >
-                        (检测到)
-                      </Text>
-                    </Option>
-                  ))}
-
-                  {commonPageFields.length > 0 && (
-                    <Option disabled key="common-header">
-                      <Text type="secondary" style={{ fontSize: 12 }}>
-                        — 常见分页字段 —
-                      </Text>
-                    </Option>
-                  )}
-                  {commonPageFields.map(field => (
-                    <Option key={`common-${field}`} value={field}>
-                      {field}
-                    </Option>
-                  ))}
-                </Select>
+                  filterOption={(inputValue, option) =>
+                    option?.value
+                      ?.toString()
+                      .toLowerCase()
+                      .includes(inputValue.toLowerCase()) || false
+                  }
+                  options={[
+                    // 检测到的字段（优先显示）
+                    ...suggestedPageFields.map((field) => ({
+                      value: field,
+                      label: `${field} (检测到)`,
+                    })),
+                    // 常见字段
+                    ...commonPageFields
+                      .filter((field) => !suggestedPageFields.includes(field))
+                      .map((field) => ({
+                        value: field,
+                        label: field,
+                      })),
+                  ]}
+                />
               </Form.Item>
             </Col>
             <Col span={8}>
@@ -258,7 +242,7 @@ const FetchModeSelector: React.FC<FetchModeSelectorProps> = ({
                 label={
                   <span>
                     总数字段 (可选)
-                    <Tooltip title="选择API响应中表示总记录数的字段名，用于显示拉取进度，如 'total', 'totalCount' 等">
+                    <Tooltip title="输入或选择API响应中表示总记录数的字段名，用于显示拉取进度，如 'total', 'count', 'totalCount' 等。支持自定义输入任意字段名。">
                       <InfoCircleOutlined
                         style={{ marginLeft: 4, color: "#999" }}
                       />
@@ -267,47 +251,35 @@ const FetchModeSelector: React.FC<FetchModeSelectorProps> = ({
                 }
                 name="totalField"
               >
-                <Select
-                  placeholder="选择或输入总数字段名"
+                <AutoComplete
+                  placeholder="输入总数字段名，如: total, count, totalCount"
                   value={totalField}
                   onChange={handleTotalFieldChange}
                   disabled={disabled}
-                  showSearch
                   allowClear
-                  optionFilterProp="children"
-                >
-                  {suggestedTotalFields && suggestedTotalFields.length > 0 && (
-                    <Option disabled key="suggested-total-header">
-                      <Text type="secondary" style={{ fontSize: 12 }}>
-                        — 从API中检测到的字段 —
-                      </Text>
-                    </Option>
-                  )}
-                  {suggestedTotalFields?.map(field => (
-                    <Option key={`suggested-total-${field}`} value={field}>
-                      <Text strong>{field}</Text>
-                      <Text
-                        type="secondary"
-                        style={{ marginLeft: 8, fontSize: 12 }}
-                      >
-                        (检测到)
-                      </Text>
-                    </Option>
-                  ))}
-
-                  {commonTotalFields.length > 0 && (
-                    <Option disabled key="common-total-header">
-                      <Text type="secondary" style={{ fontSize: 12 }}>
-                        — 常见总数字段 —
-                      </Text>
-                    </Option>
-                  )}
-                  {commonTotalFields.map(field => (
-                    <Option key={`common-total-${field}`} value={field}>
-                      {field}
-                    </Option>
-                  ))}
-                </Select>
+                  filterOption={(inputValue, option) =>
+                    option?.value
+                      ?.toString()
+                      .toLowerCase()
+                      .includes(inputValue.toLowerCase()) || false
+                  }
+                  options={[
+                    // 检测到的字段（优先显示）
+                    ...(suggestedTotalFields || []).map((field) => ({
+                      value: field,
+                      label: `${field} (检测到)`,
+                    })),
+                    // 常见字段
+                    ...commonTotalFields
+                      .filter(
+                        (field) => !(suggestedTotalFields || []).includes(field)
+                      )
+                      .map((field) => ({
+                        value: field,
+                        label: field,
+                      })),
+                  ]}
+                />
               </Form.Item>
             </Col>
           </Row>

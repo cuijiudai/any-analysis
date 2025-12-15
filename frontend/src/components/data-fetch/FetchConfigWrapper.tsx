@@ -242,8 +242,8 @@ export const FetchConfigWrapper: React.FC<FetchConfigWrapperProps> = ({
           )}
 
         {/* 模块2：数据预览 + 字段配置与标注 */}
-        {/* 显示条件：进行了冒烟测试 或 已经拉取过数据 */}
-        {(smokeTestResult || fetchStatus?.status === "completed") && (
+        {/* 显示条件：进行了冒烟测试 或 已经拉取过数据 或 有保存的字段映射 */}
+        {(smokeTestResult || fetchStatus?.status === "completed" || (initialFieldMappings && Object.keys(initialFieldMappings).length > 0)) && (
           <div>
             {/* 数据预览 */}
             {fetchStatus?.status === "completed" && sessionId ? (

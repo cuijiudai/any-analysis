@@ -1,15 +1,25 @@
-import { IsString, IsNotEmpty, IsObject, IsOptional, IsEnum, IsInt, Min, Max, IsBoolean } from 'class-validator';
+import {
+  IsString,
+  IsNotEmpty,
+  IsObject,
+  IsOptional,
+  IsEnum,
+  IsInt,
+  Min,
+  Max,
+  IsBoolean,
+} from "class-validator";
 
 export enum HttpMethod {
-  GET = 'GET',
-  POST = 'POST',
-  PUT = 'PUT',
-  DELETE = 'DELETE',
+  GET = "GET",
+  POST = "POST",
+  PUT = "PUT",
+  DELETE = "DELETE",
 }
 
 export enum PaginationType {
-  PAGE = 'page',     // 页码方式：传递页码和每页数量
-  OFFSET = 'offset', // 索引方式：传递开始索引和每页数量
+  PAGE = "page", // 页码方式：传递页码和每页数量
+  OFFSET = "offset", // 索引方式：传递开始索引和每页数量
 }
 
 export class CreateFetchConfigDto {
@@ -86,10 +96,18 @@ export class CreateFetchConfigDto {
   @IsOptional()
   parameterMappings?: Record<string, string>;
 
-  // 注意：fieldMappings 已废弃，改用 field_annotations 表管理
-  // @IsObject()
-  // @IsOptional()
-  // fieldMappings?: Record<string, { mappedName: string; enabled: boolean }>;
+  // 字段标注数组，只包含用户选择的字段
+  @IsOptional()
+  fieldAnnotations?: Array<{
+    fieldName: string;
+    label: string;
+    mappedName: string;
+    enabled: boolean;
+    type?: string;
+    displayOrder?: number;
+    isVisible?: boolean;
+    description?: string;
+  }>;
 }
 
 export class ExecuteFetchDto {

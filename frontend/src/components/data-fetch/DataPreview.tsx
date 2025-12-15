@@ -23,6 +23,7 @@ const DataPreview: React.FC<DataPreviewProps> = ({
 }) => {
   const [fieldMappings, setFieldMappings] = useState<Record<string, { mappedName: string; enabled: boolean; type?: string; displayOrder?: number; isVisible?: boolean; description?: string; }>>(initialFieldMappings || {});
   const [smartSuggestions, setSmartSuggestions] = useState<Record<string, string>>({}); // 存储智能建议
+  const [cachedFields, setCachedFields] = useState<Array<{ name: string; type: string; sampleValues: any[] }>>([]);
 
   // 本地智能推断字段标签和描述
   const inferFieldLabel = (fieldName: string, fieldType: string, sampleValues: any[]): { label: string; description: string } => {
@@ -218,46 +219,64 @@ const DataPreview: React.FC<DataPreviewProps> = ({
     console.log('[DataPreview] testResult 变化');
     console.log('[DataPreview] testResult:', testResult);
     console.log('[DataPreview] initialFieldMappings:', initialFieldMappings);
+    console.log('[DataPreview] 当前 fieldMappings:', fieldMappings);
+    console.log('[DataPreview] cachedFields:', cachedFields);
     
     if (testResult?.success && testResult.dataStructure && testResult.dataStructure.fields.length > 0) {
-      // 如果有初始字段映射，使用它；否则创建默认映射并生成智能建议
-      if (initialFieldMappings && Object.keys(initialFieldMappings).length > 0) {
-        console.log('[DataPreview] 使用 initialFieldMappings');
-        setFieldMappings(initialFieldMappings);
-        onFieldMappingsChange?.(initialFieldMappings);
-      } else {
-        console.log('[DataPreview] 创建默认 fieldMappings 并生成智能建议');
-        const defaultMappings: Record<string, { mappedName: string; enabled: boolean; type?: string; displayOrder?: number; isVisible?: boolean; description?: string; }> = {};
-        
-        const suggestions: Record<string, string> = {};
-        
-        testResult.dataStructure.fields.forEach((field, index) => {
-          // 生成智能建议（优先使用 sampleValues，如果没有则使用 sampleValue）
-          const sampleValues = field.sampleValues || (field.sampleValue ? [field.sampleValue] : []);
-          const suggestion = inferFieldLabel(field.name, field.type, sampleValues);
-          
-          // 保存智能建议，但不自动填充
-          suggestions[field.name] = suggestion.description;
-          
-          defaultMappings[field.name] = {
-            mappedName: field.name, // 默认使用原始字段名
-            enabled: true,
-            type: field.type,
-            displayOrder: index + 1,
-            isVisible: true,
-            description: '', // 不自动填充，由用户手动填写
-          };
-        });
-        
-        console.log('[DataPreview] 生成的智能建议:', suggestions);
-        setSmartSuggestions(suggestions);
-        setFieldMappings(defaultMappings);
-        onFieldMappingsChange?.(defaultMappings);
+      // 缓存 fields，避免重复初始化
+      const newFields = testResult.dataStructure.fields.map(field => ({
+        name: field.name,
+        type: field.type,
+        sampleValues: field.sampleValues || (field.sampleValue ? [field.sampleValue] : [])
+      }));
+      
+      // 如果 fields 已经缓存过，且有保存的配置，不重新初始化
+      if (cachedFields.length > 0 && initialFieldMappings && Object.keys(initialFieldMappings).length > 0) {
+        console.log('[DataPreview] fields 已缓存且有保存的配置，跳过初始化');
+        return;
       }
+      
+      setCachedFields(newFields);
+      
+      // 优先使用已保存的字段映射
+      if (initialFieldMappings && Object.keys(initialFieldMappings).length > 0) {
+        console.log('[DataPreview] 有已保存的配置，跳过默认初始化');
+        // 不做任何操作，让 initialFieldMappings 通过 props 传递给 FieldSelector
+        return;
+      }
+      
+      // 只有在没有保存配置时，才创建默认映射
+      console.log('[DataPreview] 创建默认 fieldMappings 并生成智能建议');
+      const defaultMappings: Record<string, { mappedName: string; enabled: boolean; type?: string; displayOrder?: number; isVisible?: boolean; description?: string; }> = {};
+      
+      const suggestions: Record<string, string> = {};
+      
+      newFields.forEach((field, index) => {
+        const suggestion = inferFieldLabel(field.name, field.type, field.sampleValues);
+        
+        // 保存智能建议，但不自动填充
+        suggestions[field.name] = suggestion.description;
+        
+        defaultMappings[field.name] = {
+          mappedName: field.name, // 默认使用原始字段名
+          enabled: true,
+          type: field.type,
+          displayOrder: index + 1,
+          isVisible: true,
+          description: '', // 不自动填充，由用户手动填写
+        };
+      });
+      
+      console.log('[DataPreview] 生成的智能建议:', suggestions);
+      setSmartSuggestions(suggestions);
+      setFieldMappings(defaultMappings);
+      onFieldMappingsChange?.(defaultMappings);
     }
   }, [testResult?.success, testResult?.dataStructure]);
 
   const handleFieldMappingsChange = (mappings: Record<string, { mappedName: string; enabled: boolean; type?: string; displayOrder?: number; isVisible?: boolean; description?: string; }>) => {
+    console.log('[DataPreview] handleFieldMappingsChange 被调用:', mappings);
+    console.log('[DataPreview] 调用栈:', new Error().stack);
     setFieldMappings(mappings);
     onFieldMappingsChange?.(mappings);
   };
@@ -430,16 +449,11 @@ const DataPreview: React.FC<DataPreviewProps> = ({
           {renderDataTable()}
           
           {/* 字段选择器 */}
-          {testResult.dataStructure && testResult.dataStructure.fields.length > 0 && (
+          {cachedFields.length > 0 && (
             <div style={{ marginTop: 16 }}>
               <FieldSelector
-                fields={testResult.dataStructure.fields.map(field => ({
-                  name: field.name,
-                  type: field.type,
-                  // 向后兼容：优先使用 sampleValues，如果没有则将 sampleValue 转为数组
-                  sampleValues: field.sampleValues || (field.sampleValue ? [field.sampleValue] : [])
-                }))}
-                value={fieldMappings}
+                fields={cachedFields}
+                value={initialFieldMappings && Object.keys(initialFieldMappings).length > 0 ? initialFieldMappings : fieldMappings}
                 onChange={handleFieldMappingsChange}
                 smartSuggestions={smartSuggestions}
               />
