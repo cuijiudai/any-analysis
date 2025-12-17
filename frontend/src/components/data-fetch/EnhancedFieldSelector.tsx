@@ -910,31 +910,50 @@ const EnhancedFieldSelector: React.FC<FieldSelectorProps> = ({
           <Form.Item
             name="processingCode"
             label="处理代码"
-            tooltip="编写JavaScript代码处理字段值，使用param0, param1...访问参数"
+            tooltip={
+              <div style={{ maxWidth: 400 }}>
+                <div>编写JavaScript代码处理字段值</div>
+                <div
+                  style={{
+                    marginTop: 8,
+                    padding: "6px 10px",
+                    background: "rgba(255,255,255,0.15)",
+                    borderRadius: 4,
+                    fontWeight: 500,
+                  }}
+                >
+                  <div>📌 参数按选择顺序传入：param0, param1...</div>
+                  <div>📌 必须使用 return 返回结果</div>
+                </div>
+                <div
+                  style={{
+                    marginTop: 8,
+                    fontFamily: "monospace",
+                    fontSize: 11,
+                    color: "rgba(255,255,255,0.85)",
+                  }}
+                >
+                  <div style={{ color: "#8c8c8c" }}>// 字符串拼接</div>
+                  <div>return param0 + "-" + param1;</div>
+                  <div style={{ marginTop: 4, color: "#8c8c8c" }}>
+                    // 数值计算
+                  </div>
+                  <div>return (param0 || 0) + (param1 || 0);</div>
+                  <div style={{ marginTop: 4, color: "#8c8c8c" }}>
+                    // 条件判断
+                  </div>
+                  <div>if (param0 &gt; 100) return "高";</div>
+                  <div style={{ marginTop: 4, color: "#8c8c8c" }}>
+                    // 工具函数
+                  </div>
+                  <div>utils.formatDate(param0, "YYYY-MM-DD")</div>
+                  <div>utils.formatNumber(param0, 2)</div>
+                </div>
+              </div>
+            }
           >
             <CodeEditor
-              placeholder={`// 示例代码：
-// 参数按选择顺序传入：param0, param1, param2...
-// 必须使用 return 返回结果
-
-// 字符串拼接
-return param0 + "-" + param1;
-
-// 数值计算
-return (param0 || 0) + (param1 || 0);
-
-// 条件判断
-if (param0 > 100) {
-  return "高";
-} else if (param0 > 50) {
-  return "中";
-} else {
-  return "低";
-}
-
-// 使用工具函数
-return utils.formatDate(param0, "YYYY-MM-DD");
-return utils.formatNumber(param0, 2);`}
+              placeholder="// 使用 return 返回结果，如: return param0 + param1;"
               rows={12}
             />
           </Form.Item>
