@@ -73,8 +73,11 @@ const WorkflowPage: React.FC = () => {
         type?: string;
         displayOrder?: number;
         isVisible?: boolean;
-        label?: string; // 中文描述/显示名称
+        label?: string; // 字段标签（中文名称）
         description?: string; // 字段描述
+        isCustomField?: boolean; // 是否为用户手动添加的字段
+        processingCode?: string; // JS处理代码
+        processingParams?: string[]; // 处理函数的参数字段列表
       }
     >
   >({});
@@ -203,6 +206,13 @@ const WorkflowPage: React.FC = () => {
                     ? field.annotation.isVisible
                     : true,
                 description: field.annotation.description,
+                isCustomField: field.annotation.isCustomField || false,
+                processingCode: field.annotation.processingCode || "",
+                processingParams: field.annotation.processingParams
+                  ? typeof field.annotation.processingParams === "string"
+                    ? JSON.parse(field.annotation.processingParams)
+                    : field.annotation.processingParams
+                  : [],
               };
               console.log(
                 "[WorkflowPage] 映射结果:",
@@ -366,6 +376,12 @@ const WorkflowPage: React.FC = () => {
               displayOrder: mapping.displayOrder,
               isVisible: mapping.isVisible !== false,
               description: mapping.description,
+              // 如果有处理代码，则认为是自定义字段
+              isCustomField:
+                mapping.isCustomField ||
+                !!(mapping.processingCode && mapping.processingCode.trim()),
+              processingCode: mapping.processingCode || "",
+              processingParams: mapping.processingParams || [],
             }))
         : [];
 
@@ -541,6 +557,9 @@ const WorkflowPage: React.FC = () => {
                       displayOrder: mapping.displayOrder,
                       isVisible: mapping.isVisible !== false,
                       description: mapping.description,
+                      isCustomField: mapping.isCustomField || false,
+                      processingCode: mapping.processingCode || "",
+                      processingParams: mapping.processingParams || [],
                     }))
                 : [];
 

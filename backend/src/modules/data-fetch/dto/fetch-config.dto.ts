@@ -107,6 +107,9 @@ export class CreateFetchConfigDto {
     displayOrder?: number;
     isVisible?: boolean;
     description?: string;
+    isCustomField?: boolean; // 是否为用户手动添加的字段
+    processingCode?: string; // JS处理代码
+    processingParams?: string[]; // 处理函数的参数字段列表
   }>;
 }
 

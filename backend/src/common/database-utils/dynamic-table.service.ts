@@ -1,7 +1,10 @@
-import { Injectable, Logger } from '@nestjs/common';
-import { InjectDataSource } from '@nestjs/typeorm';
-import { DataSource, QueryRunner } from 'typeorm';
-import { SchemaAnalysisResult, FieldAnalysis } from '../utils/schema-analysis.service';
+import { Injectable, Logger } from "@nestjs/common";
+import { InjectDataSource } from "@nestjs/typeorm";
+import { DataSource, QueryRunner } from "typeorm";
+import {
+  SchemaAnalysisResult,
+  FieldAnalysis,
+} from "../utils/schema-analysis.service";
 
 export interface TableCreationResult {
   tableName: string;
@@ -26,22 +29,27 @@ export class DynamicTableService {
 
   constructor(
     @InjectDataSource()
-    private dataSource: DataSource,
+    private dataSource: DataSource
   ) {}
 
   /**
    * 根据结构分析结果创建动态表
    */
-  async createTableFromSchema(schemaResult: SchemaAnalysisResult): Promise<TableCreationResult> {
+  async createTableFromSchema(
+    schemaResult: SchemaAnalysisResult
+  ): Promise<TableCreationResult> {
     const queryRunner = this.dataSource.createQueryRunner();
-    
+
     try {
       await queryRunner.connect();
       await queryRunner.startTransaction();
 
       // 检查表是否已存在
-      const tableExists = await this.checkTableExists(queryRunner, schemaResult.tableName);
-      
+      const tableExists = await this.checkTableExists(
+        queryRunner,
+        schemaResult.tableName
+      );
+
       if (tableExists) {
         this.logger.warn(`表 ${schemaResult.tableName} 已存在，将删除重建`);
         await this.dropTable(queryRunner, schemaResult.tableName);
@@ -50,7 +58,7 @@ export class DynamicTableService {
       // 创建表
       const createTableSQL = this.generateCreateTableSQL(schemaResult);
       this.logger.debug(`创建表SQL: ${createTableSQL}`);
-      
+
       await queryRunner.query(createTableSQL);
 
       // 创建索引
@@ -58,18 +66,19 @@ export class DynamicTableService {
 
       await queryRunner.commitTransaction();
 
-      this.logger.log(`成功创建表 ${schemaResult.tableName}，包含 ${schemaResult.fields.length} 个字段`);
+      this.logger.log(
+        `成功创建表 ${schemaResult.tableName}，包含 ${schemaResult.fields.length} 个字段`
+      );
 
       return {
         tableName: schemaResult.tableName,
         created: true,
         fieldsCreated: schemaResult.fields.length,
       };
-
     } catch (error) {
       await queryRunner.rollbackTransaction();
       this.logger.error(`创建表失败: ${error.message}`, error.stack);
-      
+
       return {
         tableName: schemaResult.tableName,
         created: false,
@@ -90,26 +99,34 @@ export class DynamicTableService {
     }
 
     const queryRunner = this.dataSource.createQueryRunner();
-    
+
     try {
       await queryRunner.connect();
       await queryRunner.startTransaction();
 
       // 扁平化数据
-      const flattenedData = data.map(item => this.flattenObjectForInsert(item));
-      
+      const flattenedData = data.map((item) =>
+        this.flattenObjectForInsert(item)
+      );
+
       // 获取表结构
       const tableInfo = await this.getTableInfo(queryRunner, tableName);
       if (!tableInfo.exists) {
         throw new Error(`表 ${tableName} 不存在`);
       }
 
+      // 排除系统自动管理的字段
+      const systemFields = ["id", "created_at", "updated_at"];
+      const fieldNames = tableInfo.fields
+        .map((f) => f.name)
+        .filter((name) => !systemFields.includes(name));
+
       // 准备插入数据
-      const fieldNames = tableInfo.fields.map(f => f.name);
-      const insertData = flattenedData.map(item => {
+      const insertData = flattenedData.map((item) => {
         const row: any = {};
-        fieldNames.forEach(fieldName => {
-          row[fieldName] = item[fieldName] || null;
+        fieldNames.forEach((fieldName) => {
+          row[fieldName] =
+            item[fieldName] !== undefined ? item[fieldName] : null;
         });
         return row;
       });
@@ -121,18 +138,19 @@ export class DynamicTableService {
       for (let i = 0; i < insertData.length; i += batchSize) {
         const batch = insertData.slice(i, i + batchSize);
         const insertSQL = this.generateInsertSQL(tableName, fieldNames, batch);
-        
+
         await queryRunner.query(insertSQL.sql, insertSQL.parameters);
         totalInserted += batch.length;
-        
-        this.logger.debug(`已插入 ${totalInserted}/${insertData.length} 条记录到表 ${tableName}`);
+
+        this.logger.debug(
+          `已插入 ${totalInserted}/${insertData.length} 条记录到表 ${tableName}`
+        );
       }
 
       await queryRunner.commitTransaction();
-      
+
       this.logger.log(`成功插入 ${totalInserted} 条记录到表 ${tableName}`);
       return totalInserted;
-
     } catch (error) {
       await queryRunner.rollbackTransaction();
       this.logger.error(`插入数据失败: ${error.message}`, error.stack);
@@ -145,10 +163,13 @@ export class DynamicTableService {
   /**
    * 获取表信息
    */
-  async getTableInfo(queryRunner: QueryRunner, tableName: string): Promise<TableInfo> {
+  async getTableInfo(
+    queryRunner: QueryRunner,
+    tableName: string
+  ): Promise<TableInfo> {
     try {
       const exists = await this.checkTableExists(queryRunner, tableName);
-      
+
       if (!exists) {
         return {
           tableName,
@@ -158,7 +179,8 @@ export class DynamicTableService {
       }
 
       // 获取字段信息
-      const columns = await queryRunner.query(`
+      const columns = await queryRunner.query(
+        `
         SELECT 
           COLUMN_NAME as name,
           DATA_TYPE as type,
@@ -167,12 +189,14 @@ export class DynamicTableService {
         WHERE TABLE_SCHEMA = DATABASE() 
         AND TABLE_NAME = ?
         ORDER BY ORDINAL_POSITION
-      `, [tableName]);
+      `,
+        [tableName]
+      );
 
       const fields = columns.map((col: any) => ({
         name: col.name,
         type: col.type,
-        nullable: col.nullable === 'YES',
+        nullable: col.nullable === "YES",
       }));
 
       return {
@@ -180,7 +204,6 @@ export class DynamicTableService {
         exists: true,
         fields,
       };
-
     } catch (error) {
       this.logger.error(`获取表信息失败: ${error.message}`);
       throw error;
@@ -193,7 +216,7 @@ export class DynamicTableService {
   async dropTable(queryRunner: QueryRunner, tableName: string): Promise<void> {
     try {
       const exists = await this.checkTableExists(queryRunner, tableName);
-      
+
       if (exists) {
         await queryRunner.query(`DROP TABLE \`${tableName}\``);
         this.logger.log(`已删除表 ${tableName}`);
@@ -207,13 +230,19 @@ export class DynamicTableService {
   /**
    * 检查表是否存在
    */
-  private async checkTableExists(queryRunner: QueryRunner, tableName: string): Promise<boolean> {
-    const result = await queryRunner.query(`
+  private async checkTableExists(
+    queryRunner: QueryRunner,
+    tableName: string
+  ): Promise<boolean> {
+    const result = await queryRunner.query(
+      `
       SELECT COUNT(*) as count 
       FROM INFORMATION_SCHEMA.TABLES 
       WHERE TABLE_SCHEMA = DATABASE() 
       AND TABLE_NAME = ?
-    `, [tableName]);
+    `,
+      [tableName]
+    );
 
     return result[0].count > 0;
   }
@@ -223,23 +252,23 @@ export class DynamicTableService {
    */
   private generateCreateTableSQL(schemaResult: SchemaAnalysisResult): string {
     const { tableName, fields } = schemaResult;
-    
-    const columnDefinitions = fields.map(field => {
-      const nullable = field.nullable ? 'NULL' : 'NOT NULL';
+
+    const columnDefinitions = fields.map((field) => {
+      const nullable = field.nullable ? "NULL" : "NOT NULL";
       return `\`${field.name}\` ${field.mysqlType} ${nullable}`;
     });
 
     // 添加主键ID和时间戳字段
     const allColumns = [
-      '`id` BIGINT AUTO_INCREMENT PRIMARY KEY',
-      '`created_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP',
-      '`updated_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP',
+      "`id` BIGINT AUTO_INCREMENT PRIMARY KEY",
+      "`created_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP",
+      "`updated_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP",
       ...columnDefinitions,
     ];
 
     return `
       CREATE TABLE \`${tableName}\` (
-        ${allColumns.join(',\n        ')}
+        ${allColumns.join(",\n        ")}
       ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
     `;
   }
@@ -247,16 +276,20 @@ export class DynamicTableService {
   /**
    * 创建索引
    */
-  private async createIndexes(queryRunner: QueryRunner, schemaResult: SchemaAnalysisResult): Promise<void> {
+  private async createIndexes(
+    queryRunner: QueryRunner,
+    schemaResult: SchemaAnalysisResult
+  ): Promise<void> {
     const { tableName, fields } = schemaResult;
 
     // 为常见的查询字段创建索引
-    const indexableFields = fields.filter(field => 
-      ['integer', 'date', 'email'].includes(field.type) && 
-      !field.nullable
+    const indexableFields = fields.filter(
+      (field) =>
+        ["integer", "date", "email"].includes(field.type) && !field.nullable
     );
 
-    for (const field of indexableFields.slice(0, 5)) { // 最多创建5个索引
+    for (const field of indexableFields.slice(0, 5)) {
+      // 最多创建5个索引
       try {
         const indexName = `idx_${tableName}_${field.name}`;
         await queryRunner.query(`
@@ -281,10 +314,10 @@ export class DynamicTableService {
   /**
    * 扁平化对象用于插入
    */
-  private flattenObjectForInsert(obj: any, prefix: string = ''): any {
+  private flattenObjectForInsert(obj: any, prefix: string = ""): any {
     const result: any = {};
-    
-    Object.keys(obj).forEach(key => {
+
+    Object.keys(obj).forEach((key) => {
       const fullKey = prefix ? `${prefix}_${key}` : key;
       const value = obj[key];
 
@@ -292,7 +325,7 @@ export class DynamicTableService {
         result[fullKey] = null;
       } else if (Array.isArray(value)) {
         result[fullKey] = JSON.stringify(value);
-      } else if (typeof value === 'object') {
+      } else if (typeof value === "object") {
         Object.assign(result, this.flattenObjectForInsert(value, fullKey));
       } else {
         result[fullKey] = value;
@@ -305,19 +338,23 @@ export class DynamicTableService {
   /**
    * 生成插入SQL
    */
-  private generateInsertSQL(tableName: string, fieldNames: string[], data: any[]): {
+  private generateInsertSQL(
+    tableName: string,
+    fieldNames: string[],
+    data: any[]
+  ): {
     sql: string;
     parameters: any[];
   } {
-    const columns = fieldNames.map(name => `\`${name}\``).join(', ');
-    const placeholders = fieldNames.map(() => '?').join(', ');
-    const valueRows = data.map(() => `(${placeholders})`).join(', ');
-    
+    const columns = fieldNames.map((name) => `\`${name}\``).join(", ");
+    const placeholders = fieldNames.map(() => "?").join(", ");
+    const valueRows = data.map(() => `(${placeholders})`).join(", ");
+
     const sql = `INSERT INTO \`${tableName}\` (${columns}) VALUES ${valueRows}`;
-    
+
     const parameters: any[] = [];
-    data.forEach(row => {
-      fieldNames.forEach(fieldName => {
+    data.forEach((row) => {
+      fieldNames.forEach((fieldName) => {
         parameters.push(row[fieldName]);
       });
     });
@@ -329,9 +366,9 @@ export class DynamicTableService {
    * 清理会话相关的表
    */
   async cleanupSessionTables(sessionId: string): Promise<void> {
-    const tableName = `data_${sessionId.replace(/-/g, '_')}`;
+    const tableName = `data_${sessionId.replace(/-/g, "_")}`;
     const queryRunner = this.dataSource.createQueryRunner();
-    
+
     try {
       await queryRunner.connect();
       await this.dropTable(queryRunner, tableName);
@@ -349,32 +386,36 @@ export class DynamicTableService {
     created: Date | null;
   }> {
     const queryRunner = this.dataSource.createQueryRunner();
-    
+
     try {
       await queryRunner.connect();
-      
+
       // 获取行数
-      const countResult = await queryRunner.query(`SELECT COUNT(*) as count FROM \`${tableName}\``);
+      const countResult = await queryRunner.query(
+        `SELECT COUNT(*) as count FROM \`${tableName}\``
+      );
       const totalRows = countResult[0].count;
 
       // 获取表大小和创建时间
-      const statsResult = await queryRunner.query(`
+      const statsResult = await queryRunner.query(
+        `
         SELECT 
           ROUND(((DATA_LENGTH + INDEX_LENGTH) / 1024 / 1024), 2) AS size_mb,
           CREATE_TIME as created
         FROM INFORMATION_SCHEMA.TABLES 
         WHERE TABLE_SCHEMA = DATABASE() 
         AND TABLE_NAME = ?
-      `, [tableName]);
+      `,
+        [tableName]
+      );
 
       const stats = statsResult[0] || {};
 
       return {
         totalRows,
-        tableSize: stats.size_mb ? `${stats.size_mb} MB` : '0 MB',
+        tableSize: stats.size_mb ? `${stats.size_mb} MB` : "0 MB",
         created: stats.created || null,
       };
-
     } finally {
       await queryRunner.release();
     }

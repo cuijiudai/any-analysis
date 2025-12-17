@@ -3,12 +3,18 @@ import {
   Logger,
   BadRequestException,
   NotFoundException,
+  Inject,
+  forwardRef,
 } from "@nestjs/common";
 import { InjectRepository } from "@nestjs/typeorm";
 import { Repository, DataSource } from "typeorm";
 import { HttpClientService } from "../../common/http-client";
 import { CurlParserService } from "../../common/utils";
 import { DynamicTableUtil } from "../../common/database-utils";
+import {
+  FieldProcessorService,
+  FieldProcessingConfig,
+} from "../../common/field-processor";
 import { FetchConfig } from "../../entities/fetch-config.entity";
 import { DataSession } from "../../entities/data-session.entity";
 import { DataTableSchema } from "../../entities/data-table-schema.entity";
@@ -17,7 +23,10 @@ import {
   ParseCurlDto,
   CreateFetchConfigDto,
   ExecuteFetchDto,
+  ValidateProcessingCodeDto,
+  TestProcessingCodeDto,
 } from "./dto";
+import { DataFetchExecutorService } from "./data-fetch-executor.service";
 
 export interface SmokeTestResponse {
   success: boolean;
@@ -55,13 +64,16 @@ export class DataFetchService {
   constructor(
     private readonly httpClientService: HttpClientService,
     private readonly curlParserService: CurlParserService,
+    private readonly fieldProcessorService: FieldProcessorService,
     @InjectRepository(FetchConfig)
     private readonly fetchConfigRepository: Repository<FetchConfig>,
     @InjectRepository(DataSession)
     private readonly dataSessionRepository: Repository<DataSession>,
     @InjectRepository(DataTableSchema)
     private readonly dataTableSchemaRepository: Repository<DataTableSchema>,
-    private readonly dataSource: DataSource
+    private readonly dataSource: DataSource,
+    @Inject(forwardRef(() => DataFetchExecutorService))
+    private readonly dataFetchExecutorService: DataFetchExecutorService
   ) {}
 
   /**
@@ -433,24 +445,31 @@ export class DataFetchService {
         .getRepository("FieldAnnotation")
         .delete({ sessionId });
 
-      // 保存新的字段标注
-      const annotationEntities = fieldAnnotations.map((annotation) => ({
-        sessionId,
-        fieldName: annotation.fieldName,
-        fieldType: annotation.type || "string",
-        label: annotation.label,
-        description: annotation.description,
-        displayOrder: annotation.displayOrder,
-        isVisible: annotation.isVisible !== false, // 默认为 true
-        mappedName: annotation.mappedName,
-        enabled: annotation.enabled,
-        createdAt: new Date(),
-      }));
-
-      await this.dataSource
-        .getRepository("FieldAnnotation")
-        .save(annotationEntities);
-      this.logger.log(`成功保存 ${annotationEntities.length} 个字段标注`);
+      // 保存新的字段标注 - 使用原生SQL确保字段正确保存
+      for (const annotation of fieldAnnotations) {
+        await this.dataSource.query(
+          `INSERT INTO field_annotations 
+           (id, session_id, field_name, field_type, label, description, display_order, is_visible, mapped_name, enabled, is_custom_field, processing_code, processing_params, created_at)
+           VALUES (UUID(), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NOW())`,
+          [
+            sessionId,
+            annotation.fieldName,
+            annotation.type || "string",
+            annotation.label,
+            annotation.description || null,
+            annotation.displayOrder || 0,
+            annotation.isVisible !== false ? 1 : 0,
+            annotation.mappedName || annotation.fieldName,
+            annotation.enabled ? 1 : 0,
+            annotation.isCustomField ? 1 : 0,
+            annotation.processingCode || null,
+            annotation.processingParams
+              ? JSON.stringify(annotation.processingParams)
+              : null,
+          ]
+        );
+      }
+      this.logger.log(`成功保存 ${fieldAnnotations.length} 个字段标注`);
     }
 
     // 检查是否已有配置
@@ -508,20 +527,45 @@ export class DataFetchService {
     if (annotations.length > 0) {
       const fieldMappings: Record<
         string,
-        { mappedName: string; enabled: boolean }
+        {
+          mappedName: string;
+          enabled: boolean;
+          type?: string;
+          displayOrder?: number;
+          isVisible?: boolean;
+          label?: string;
+          description?: string;
+          isCustomField?: boolean;
+          processingCode?: string;
+          processingParams?: string[];
+        }
       > = {};
       annotations.forEach((annotation: any) => {
         fieldMappings[annotation.fieldName] = {
-          mappedName: annotation.mappedName || annotation.label,
+          mappedName:
+            annotation.mappedName || annotation.label || annotation.fieldName,
           enabled: annotation.enabled !== undefined ? annotation.enabled : true,
+          type: annotation.fieldType,
+          displayOrder: annotation.displayOrder,
+          isVisible:
+            annotation.isVisible !== undefined ? annotation.isVisible : true,
+          label: annotation.label,
+          description: annotation.description,
+          isCustomField: annotation.isCustomField || false,
+          processingCode: annotation.processingCode,
+          processingParams: annotation.processingParams
+            ? typeof annotation.processingParams === "string"
+              ? JSON.parse(annotation.processingParams)
+              : annotation.processingParams
+            : [],
         };
         this.logger.log(
-          `  - 字段 ${annotation.fieldName}: enabled=${annotation.enabled}, mappedName=${annotation.mappedName || annotation.label}`
+          `  - 字段 ${annotation.fieldName}: enabled=${annotation.enabled}, mappedName=${annotation.mappedName || annotation.label || annotation.fieldName}, hasProcessing=${!!annotation.processingCode}`
         );
       });
       config.fieldMappings = fieldMappings;
       this.logger.log(
-        `加载字段映射，共 ${Object.keys(fieldMappings).length} 个字段`
+        `加载字段映射，共 ${Object.keys(fieldMappings).length} 个字段，其中 ${Object.values(fieldMappings).filter((m) => m.processingCode).length} 个有处理代码`
       );
     } else {
       this.logger.warn("getFetchConfig: 没有找到字段标注，将存储所有字段");
@@ -544,427 +588,19 @@ export class DataFetchService {
 
     this.logger.log(`开始执行正式数据拉取，会话ID: ${sessionId}`);
 
-    // 获取拉取配置
-    const config = await this.getFetchConfig(sessionId);
-
-    // 检查配置中是否有变量引用（${tableName.fieldName}）
-    const variableInfo = this.parseAllVariableReferences(config);
-    if (variableInfo.hasReferences) {
-      return await this.executeFetchWithReferences(
-        sessionId,
-        config,
-        variableInfo.tables
-      );
-    }
-
-    // 不使用外层事务，让每次 insertDataBatch 使用自己的事务
-    // 这样可以实时看到数据插入进度
     try {
-      // 第一步：拉取第一页数据分析结构
-      this.logger.log("拉取第一页数据进行结构分析...");
-
-      // 解析URL并保留原有查询参数
-      const parsedUrl = new URL(config.apiUrl);
-      const baseUrl = `${parsedUrl.protocol}//${parsedUrl.host}${parsedUrl.pathname}`;
-
-      // 准备请求参数
-      let requestParams: Record<string, any> = {};
-      let requestData = config.data;
-
-      // 保留原URL中的所有查询参数
-      parsedUrl.searchParams.forEach((value, key) => {
-        requestParams[key] = value;
-      });
-
-      // 添加配置中保存的查询参数（保持顺序）
-      const normalizedQueryParams = this.normalizeQueryParams(
-        config.queryParams
-      );
-      Object.entries(normalizedQueryParams).forEach(([key, value]) => {
-        if (key && value !== undefined && value !== null) {
-          requestParams[key] = value;
-        }
-      });
-
-      // 处理分页参数（如果启用分页）
-      let startPageValue = 1; // 默认初始值
-      if (config.enablePagination && config.pageField) {
-        // 从配置中获取分页字段的当前值作为初始值
-        if (config.method === "GET") {
-          // GET请求：从 queryParams 中获取
-          const normalizedParams = this.normalizeQueryParams(
-            config.queryParams
-          );
-          if (normalizedParams[config.pageField]) {
-            startPageValue = parseInt(normalizedParams[config.pageField]) || 1;
-          } else if (requestParams[config.pageField]) {
-            startPageValue = parseInt(requestParams[config.pageField]) || 1;
-          }
-        } else if (config.method === "POST" && requestData) {
-          // POST请求：从请求体中获取
-          if (
-            typeof requestData === "object" &&
-            requestData !== null &&
-            requestData[config.pageField]
-          ) {
-            startPageValue = parseInt(requestData[config.pageField]) || 1;
-          }
-        }
-
-        if (config.method === "GET") {
-          // GET 请求：分页参数放在 URL 查询参数中
-          requestParams[config.pageField] = startPageValue;
-
-          // 只有在配置了pageSize时才设置页大小参数
-          if (config.pageSize) {
-            const sizeFields = [
-              "size",
-              "pageSize",
-              "limit",
-              "count",
-              "rows",
-              "per_page",
-            ];
-            const sizeField =
-              sizeFields.find(
-                (field) =>
-                  parsedUrl.searchParams.has(field) ||
-                  (requestData && requestData[field])
-              ) || "size";
-            requestParams[sizeField] = config.pageSize;
-          }
-        } else if (config.method === "POST" && requestData) {
-          // POST 请求：分页参数可能在请求体中
-          if (typeof requestData === "object" && requestData !== null) {
-            requestData = {
-              ...requestData,
-              [config.pageField]: startPageValue,
-            };
-
-            // 只有在配置了pageSize时才设置页大小参数
-            if (config.pageSize) {
-              const sizeFields = [
-                "size",
-                "pageSize",
-                "limit",
-                "count",
-                "rows",
-                "per_page",
-              ];
-              const sizeField =
-                sizeFields.find((field) => requestData[field]) || "size";
-              requestData[sizeField] = config.pageSize;
-            }
-          }
-        }
-      }
-
-      this.logger.log(
-        `检测到分页字段 ${config.pageField} 的初始值: ${startPageValue}`
-      );
-      this.logger.log(`第1页请求参数 - URL: ${baseUrl}`);
-      this.logger.log(`第1页请求参数 - Method: ${config.method}`);
-      this.logger.log(
-        `第1页请求参数 - Headers: ${JSON.stringify(config.headers || {})}`
-      );
-      this.logger.log(
-        `第1页请求参数 - Params: ${JSON.stringify(requestParams)}`
-      );
-      this.logger.log(`第1页请求参数 - Data: ${JSON.stringify(requestData)}`);
-
-      const firstPageResponse = await this.httpClientService.request({
-        url: baseUrl,
-        method: config.method as any,
-        headers: config.headers || {},
-        params: requestParams,
-        data: requestData,
-        timeout: 0, // 不超时
-        retries: 2,
-      });
-
-      this.logger.log(`第1页响应状态: ${firstPageResponse.status}`);
-      this.logger.log(`第1页响应数据类型: ${typeof firstPageResponse.data}`);
-
-      // 处理第一页数据
-      let firstPageData: any[] = [];
-      const responseData = firstPageResponse.data;
-
-      // 如果指定了 dataPath，使用路径提取数据
-      if (config.dataPath) {
-        try {
-          const extractedData = this.extractDataByPath(
-            responseData,
-            config.dataPath
-          );
-          if (Array.isArray(extractedData)) {
-            firstPageData = extractedData;
-          } else {
-            firstPageData = [extractedData];
-          }
-        } catch (error) {
-          this.logger.warn(`数据路径提取失败: ${error.message}，使用默认逻辑`);
-          firstPageData = this.extractDataWithDefaultLogic(responseData, 0); // 不限制数据数量
-        }
-      } else {
-        firstPageData = this.extractDataWithDefaultLogic(responseData, 0); // 不限制数据数量
-      }
-
-      this.logger.log(`第1页提取到数据数量: ${firstPageData.length}`);
-
-      if (firstPageData.length === 0) {
-        throw new BadRequestException("API返回空数据");
-      }
-
-      // 检查是否已存在数据表结构
-      const tableName = DynamicTableUtil.generateTableName(sessionId);
-      let tableSchema = await this.dataTableSchemaRepository.findOne({
-        where: { sessionId, tableName },
-      });
-
-      if (!tableSchema) {
-        // 第一次拉取：分析数据结构并创建动态表
-        let fieldDefinitions =
-          DynamicTableUtil.analyzeDataStructure(firstPageData);
-
-        // 如果配置了字段映射，应用过滤和重命名
-        if (
-          config.fieldMappings &&
-          Object.keys(config.fieldMappings).length > 0
-        ) {
-          fieldDefinitions = this.applyFieldMappings(
-            fieldDefinitions,
-            config.fieldMappings
-          );
-          this.logger.log(
-            `应用字段映射，保留 ${Object.keys(fieldDefinitions).length} 个字段`
-          );
-        }
-
-        this.logger.log(`创建动态表: ${tableName}`);
-        await DynamicTableUtil.createDynamicTable(
-          this.dataSource,
-          tableName,
-          fieldDefinitions,
-          sessionId
-        );
-
-        // 保存表结构信息
-        tableSchema = this.dataTableSchemaRepository.create({
-          sessionId,
-          tableName,
-          fieldDefinitions,
-        });
-        await this.dataTableSchemaRepository.save(tableSchema);
-      } else {
-        this.logger.log(`使用已存在的动态表: ${tableName}`);
-      }
-
-      // 插入第一页数据（应用字段映射）
-      this.logger.log(
-        `准备插入第一页数据，原始数据数量: ${firstPageData.length}`
-      );
-      this.logger.log(
-        `config.fieldMappings 是否存在: ${!!config.fieldMappings}`
-      );
-
-      const filteredFirstPageData = config.fieldMappings
-        ? this.filterAndRenameData(firstPageData, config.fieldMappings)
-        : firstPageData;
-
-      this.logger.log(
-        `过滤后的第一页数据数量: ${filteredFirstPageData.length}`
-      );
-
-      await DynamicTableUtil.insertDataBatch(
-        this.dataSource,
-        tableName,
-        filteredFirstPageData,
-        sessionId
-      );
-
-      // 查询实际插入的记录数（因为可能有重复数据被跳过）
-      let totalRecordsResult = await this.dataSource.query(
-        `SELECT COUNT(*) as count FROM \`${tableName}\` WHERE session_id = ?`,
-        [sessionId]
-      );
-      let totalRecords = parseInt(totalRecordsResult[0]?.count || 0);
-      let pagesProcessed = 1;
-
-      // 第二步：根据配置拉取剩余数据
-      if (config.enablePagination && config.pageField) {
-        // 分页拉取模式：持续拉取直到没有更多数据
-        const paginationType = config.paginationType || "page";
-        const pageSize = config.pageSize || 20;
-        let currentPageIndex = 2; // 页码索引，从2开始（第1页已经拉取）
-        const maxPages = 1000; // 防止无限拉取
-
-        while (currentPageIndex <= maxPages) {
-          this.logger.log(`拉取第 ${currentPageIndex} 页数据...`);
-
-          // 重新构建分页参数，保留原有查询参数和配置中的查询参数
-          let pageParams = { ...requestParams };
-          let pageRequestData = config.data;
-
-          // 确保配置中的查询参数也包含在分页请求中（保持顺序）
-          const normalizedQueryParams = this.normalizeQueryParams(
-            config.queryParams
-          );
-          Object.entries(normalizedQueryParams).forEach(([key, value]) => {
-            if (key && value !== undefined && value !== null) {
-              pageParams[key] = value;
-            }
-          });
-
-          // 根据分页方式计算分页参数值
-          let pageFieldValue;
-          if (paginationType === "offset") {
-            // 索引方式：使用步长计算偏移量
-            const stepSize = config.stepSize || pageSize;
-            pageFieldValue = (currentPageIndex - 1) * stepSize;
-          } else {
-            // 页码方式：直接递增页码
-            pageFieldValue = currentPageIndex;
-          }
-
-          if (config.method === "GET") {
-            pageParams[config.pageField] = pageFieldValue;
-          } else if (config.method === "POST" && pageRequestData) {
-            if (
-              typeof pageRequestData === "object" &&
-              pageRequestData !== null
-            ) {
-              pageRequestData = {
-                ...pageRequestData,
-                [config.pageField]: pageFieldValue,
-              };
-            }
-          }
-
-          this.logger.log(`第${currentPageIndex}页请求参数 - URL: ${baseUrl}`);
-          this.logger.log(
-            `第${currentPageIndex}页请求参数 - Method: ${config.method}`
-          );
-          this.logger.log(
-            `第${currentPageIndex}页请求参数 - Headers: ${JSON.stringify(config.headers || {})}`
-          );
-          this.logger.log(
-            `第${currentPageIndex}页请求参数 - Params: ${JSON.stringify(pageParams)}`
-          );
-          this.logger.log(
-            `第${currentPageIndex}页请求参数 - Data: ${JSON.stringify(pageRequestData)}`
-          );
-
-          const pageResponse = await this.httpClientService.request({
-            url: baseUrl,
-            method: config.method as any,
-            headers: config.headers || {},
-            params: pageParams,
-            data: pageRequestData,
-            timeout: 0, // 不超时
-            retries: 2,
-          });
-
-          this.logger.log(
-            `第${currentPageIndex}页响应状态: ${pageResponse.status}`
-          );
-          this.logger.log(
-            `第${currentPageIndex}页响应数据类型: ${typeof pageResponse.data}`
-          );
-
-          let pageData: any[] = [];
-          const pageResponseData = pageResponse.data;
-
-          // 如果指定了 dataPath，使用路径提取数据
-          if (config.dataPath) {
-            try {
-              const extractedData = this.extractDataByPath(
-                pageResponseData,
-                config.dataPath
-              );
-              if (Array.isArray(extractedData)) {
-                pageData = extractedData;
-              } else {
-                pageData = [extractedData];
-              }
-            } catch (error) {
-              this.logger.warn(
-                `第 ${currentPageIndex} 页数据路径提取失败: ${error.message}，使用默认逻辑`
-              );
-              pageData = this.extractDataWithDefaultLogic(pageResponseData, 0); // 不限制数据数量
-            }
-          } else {
-            pageData = this.extractDataWithDefaultLogic(pageResponseData, 0); // 不限制数据数量
-          }
-
-          this.logger.log(
-            `第${currentPageIndex}页提取到数据数量: ${pageData.length}`
-          );
-
-          if (pageData.length === 0) {
-            this.logger.log(`第 ${currentPageIndex} 页无数据，停止拉取`);
-            break;
-          }
-
-          try {
-            // 应用字段映射
-            this.logger.log(
-              `第${currentPageIndex}页：原始数据数量: ${pageData.length}`
-            );
-
-            const filteredPageData = config.fieldMappings
-              ? this.filterAndRenameData(pageData, config.fieldMappings)
-              : pageData;
-
-            this.logger.log(
-              `第${currentPageIndex}页：过滤后数据数量: ${filteredPageData.length}`
-            );
-
-            await DynamicTableUtil.insertDataBatch(
-              this.dataSource,
-              tableName,
-              filteredPageData,
-              sessionId
-            );
-
-            // 重新查询实际的记录数
-            const currentRecordsResult = await this.dataSource.query(
-              `SELECT COUNT(*) as count FROM \`${tableName}\` WHERE session_id = ?`,
-              [sessionId]
-            );
-            totalRecords = parseInt(currentRecordsResult[0]?.count || 0);
-            pagesProcessed++;
-            currentPageIndex++;
-
-            // 如果配置了pageSize，则根据页大小判断是否为最后一页
-            if (config.pageSize && pageData.length < config.pageSize) {
-              this.logger.log(
-                `第 ${currentPageIndex - 1} 页数据不足，判断为最后一页`
-              );
-              break;
-            }
-            // 如果没有配置 pageSize，则依赖于 pageData.length === 0 的判断来停止拉取
-
-            // 添加延迟避免请求过于频繁
-            await new Promise((resolve) => setTimeout(resolve, 200));
-          } catch (error) {
-            this.logger.warn(
-              `第 ${currentPageIndex} 页拉取失败，停止拉取: ${error.message}`
-            );
-            break;
-          }
-        }
-      }
-
-      this.logger.log(
-        `数据拉取完成，共处理 ${pagesProcessed} 页，获得 ${totalRecords} 条记录`
-      );
+      // 使用 DataFetchExecutorService 执行拉取
+      const result =
+        await this.dataFetchExecutorService.executeFetch(sessionId);
 
       return {
-        success: true,
-        message: `数据拉取完成，共获得 ${totalRecords} 条记录`,
-        sessionId,
-        totalRecords,
-        pagesProcessed,
+        success: result.success,
+        message: result.success
+          ? `数据拉取完成，共获得 ${result.totalRecords} 条记录`
+          : `数据拉取失败: ${result.error}`,
+        sessionId: result.sessionId,
+        totalRecords: result.totalRecords,
+        pagesProcessed: result.totalPages,
       };
     } catch (error) {
       this.logger.error(`数据拉取失败: ${error.message}`, error.stack);
@@ -1490,7 +1126,11 @@ export class DataFetchService {
 
       // 插入第一条引用数据的结果（应用字段映射）
       const filteredFirstPageData = config.fieldMappings
-        ? this.filterAndRenameData(firstPageData, config.fieldMappings)
+        ? await this.filterAndRenameData(
+            firstPageData,
+            config.fieldMappings,
+            sessionId
+          )
         : firstPageData;
 
       await DynamicTableUtil.insertDataBatch(
@@ -1566,7 +1206,11 @@ export class DataFetchService {
           if (loopData.length > 0) {
             // 应用字段映射
             const filteredLoopData = config.fieldMappings
-              ? this.filterAndRenameData(loopData, config.fieldMappings)
+              ? await this.filterAndRenameData(
+                  loopData,
+                  config.fieldMappings,
+                  sessionId
+                )
               : loopData;
 
             await DynamicTableUtil.insertDataBatch(
@@ -1878,42 +1522,145 @@ export class DataFetchService {
   }
 
   /**
-   * 根据字段映射过滤和重命名数据
+   * 根据字段映射过滤、重命名和处理数据
    */
-  private filterAndRenameData(
+  private async filterAndRenameData(
     data: any[],
-    fieldMappings: Record<string, { mappedName: string; enabled: boolean }>
-  ): any[] {
-    if (!fieldMappings || Object.keys(fieldMappings).length === 0) {
-      this.logger.warn("filterAndRenameData: 没有字段映射，返回原始数据");
-      return data;
+    fieldMappings: Record<string, { mappedName: string; enabled: boolean }>,
+    sessionId?: string
+  ): Promise<any[]> {
+    this.logger.log(
+      `filterAndRenameData: 开始处理数据，sessionId: ${sessionId}`
+    );
+    this.logger.log(
+      `filterAndRenameData: fieldMappings 数量: ${fieldMappings ? Object.keys(fieldMappings).length : 0}`
+    );
+
+    if (fieldMappings) {
+      this.logger.log(
+        `filterAndRenameData: fieldMappings 内容: ${JSON.stringify(fieldMappings)}`
+      );
     }
 
     this.logger.log(
       `filterAndRenameData: 开始过滤数据，字段映射数量: ${Object.keys(fieldMappings).length}`
     );
-    this.logger.log(
-      `filterAndRenameData: 字段映射详情: ${JSON.stringify(fieldMappings)}`
-    );
+
+    // 获取字段处理配置
+    let processingConfigs: FieldProcessingConfig[] = [];
+    if (sessionId) {
+      try {
+        const annotations = await this.dataSource
+          .getRepository("FieldAnnotation")
+          .find({
+            where: { sessionId },
+          });
+
+        processingConfigs = annotations
+          .filter(
+            (annotation: any) =>
+              annotation.processingCode &&
+              annotation.processingCode.trim() &&
+              annotation.enabled
+          )
+          .map((annotation: any) => {
+            const config = {
+              fieldName: annotation.mappedName || annotation.fieldName,
+              processingCode: annotation.processingCode,
+              processingParams: annotation.processingParams
+                ? typeof annotation.processingParams === "string"
+                  ? JSON.parse(annotation.processingParams)
+                  : annotation.processingParams
+                : [],
+              isCustomField: annotation.isCustomField || false,
+            };
+
+            this.logger.log(
+              `加载字段处理配置: ${config.fieldName}, 自定义字段: ${config.isCustomField}, 参数: [${config.processingParams.join(", ")}]`
+            );
+            return config;
+          });
+
+        this.logger.log(
+          `filterAndRenameData: 找到 ${processingConfigs.length} 个字段处理配置`
+        );
+      } catch (error) {
+        this.logger.warn(`获取字段处理配置失败: ${error.message}`);
+      }
+    }
 
     const result = data
       .map((item) => {
         const newItem: any = {};
 
-        for (const [originalName, value] of Object.entries(item)) {
-          const mapping = fieldMappings[originalName];
-
-          // 如果字段被禁用，跳过
-          if (mapping && !mapping.enabled) {
+        // 第一步：处理需要JS处理的字段（自定义字段）
+        if (processingConfigs.length > 0) {
+          try {
             this.logger.log(
-              `filterAndRenameData: 跳过禁用字段 ${originalName}`
+              `处理数据行，原始字段: ${Object.keys(item).join(", ")}`
             );
-            continue;
-          }
+            this.logger.log(
+              `处理配置: ${processingConfigs.map((c) => `${c.fieldName}(${c.processingParams.join(",")})`).join(", ")}`
+            );
 
-          // 使用映射后的名称
-          const mappedName = mapping?.mappedName || originalName;
-          newItem[mappedName] = value;
+            const processedItem = this.fieldProcessorService.processDataRow(
+              item, // 使用原始数据作为处理输入
+              processingConfigs
+            );
+
+            this.logger.log(
+              `处理结果字段: ${Object.keys(processedItem).join(", ")}`
+            );
+
+            // 将处理结果添加到新项目中
+            for (const config of processingConfigs) {
+              if (processedItem.hasOwnProperty(config.fieldName)) {
+                newItem[config.fieldName] = processedItem[config.fieldName];
+                this.logger.log(
+                  `添加处理字段: ${config.fieldName} = ${processedItem[config.fieldName]}`
+                );
+              }
+            }
+          } catch (error) {
+            this.logger.error(`字段处理失败: ${error.message}`);
+          }
+        }
+
+        // 第二步：过滤和重命名原始字段（非自定义字段）
+        if (fieldMappings && Object.keys(fieldMappings).length > 0) {
+          // 有字段映射配置时，只处理映射中的字段
+          for (const [originalName, value] of Object.entries(item)) {
+            const mapping = fieldMappings[originalName];
+
+            // 如果字段不在映射中，跳过
+            if (!mapping) {
+              continue;
+            }
+
+            // 如果字段被禁用，跳过
+            if (!mapping.enabled) {
+              continue;
+            }
+
+            // 使用映射后的名称
+            const mappedName = mapping.mappedName || originalName;
+
+            // 避免覆盖已处理的自定义字段
+            if (!newItem.hasOwnProperty(mappedName)) {
+              newItem[mappedName] = value;
+              this.logger.log(
+                `添加原始字段: ${originalName} -> ${mappedName} = ${value}`
+              );
+            }
+          }
+        } else {
+          // 没有字段映射配置时，保留所有原始字段
+          this.logger.warn("没有字段映射配置，保留所有原始字段");
+          for (const [originalName, value] of Object.entries(item)) {
+            if (!newItem.hasOwnProperty(originalName)) {
+              newItem[originalName] = value;
+            }
+          }
         }
 
         return newItem;
@@ -1949,6 +1696,51 @@ export class DataFetchService {
       }
     });
     return result;
+  }
+
+  /**
+   * 验证字段处理代码
+   */
+  validateProcessingCode(code: string): { valid: boolean; error?: string } {
+    return this.fieldProcessorService.validateProcessingCode(code);
+  }
+
+  /**
+   * 测试字段处理代码
+   */
+  testProcessingCode(
+    code: string,
+    params: string[],
+    testData: Record<string, any>
+  ): { success: boolean; result?: any; error?: string } {
+    try {
+      const config = {
+        fieldName: "test_field",
+        processingCode: code,
+        processingParams: params,
+      };
+
+      const result = this.fieldProcessorService.processDataRow(testData, [
+        config,
+      ]);
+
+      return {
+        success: true,
+        result: result.test_field,
+      };
+    } catch (error) {
+      return {
+        success: false,
+        error: error.message,
+      };
+    }
+  }
+
+  /**
+   * 获取字段处理代码示例
+   */
+  getProcessingCodeExamples() {
+    return this.fieldProcessorService.getCodeExamples();
   }
 
   /**

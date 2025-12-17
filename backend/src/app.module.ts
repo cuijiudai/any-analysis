@@ -3,6 +3,7 @@ import { ConfigModule } from "@nestjs/config";
 import { TypeOrmModule } from "@nestjs/typeorm";
 import { DatabaseConfig } from "./config/database.config";
 import { DatabaseInitService } from "./common/database-utils";
+import { FieldProcessorService } from "./common/field-processor";
 import { DataSessionModule } from "./modules/data-session/data-session.module";
 import { DataFetchModule } from "./modules/data-fetch/data-fetch.module";
 import { FieldAnnotationModule } from "./modules/field-annotation/field-annotation.module";
@@ -15,7 +16,7 @@ import { HealthController } from "./health/health.controller";
   imports: [
     ConfigModule.forRoot({
       isGlobal: true,
-      envFilePath: '../.env', // 使用根目录的 .env 文件
+      envFilePath: "../.env", // 使用根目录的 .env 文件
     }),
     TypeOrmModule.forRootAsync({
       useClass: DatabaseConfig,
@@ -28,6 +29,6 @@ import { HealthController } from "./health/health.controller";
     MarketModule,
   ],
   controllers: [HealthController],
-  providers: [DatabaseInitService],
+  providers: [DatabaseInitService, FieldProcessorService],
 })
 export class AppModule {}

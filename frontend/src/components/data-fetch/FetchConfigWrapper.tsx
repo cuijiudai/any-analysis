@@ -21,7 +21,7 @@ import {
 import FetchConfigForm from "./FetchConfigForm";
 import DataPreview from "./DataPreview";
 import FetchedDataPreview from "./FetchedDataPreview";
-import FieldSelector from "./FieldSelector";
+import EnhancedFieldSelector from "./EnhancedFieldSelector";
 import { FetchConfig, SmokeTestResponse } from "../../types";
 import api from "../../services/api";
 
@@ -38,9 +38,29 @@ interface FetchStatus {
 
 interface FetchConfigWrapperProps {
   initialValues?: Partial<FetchConfig>;
-  initialFieldMappings?: Record<string, { mappedName: string; enabled: boolean; type?: string; displayOrder?: number; isVisible?: boolean; description?: string; }>; // 初始字段映射
+  initialFieldMappings?: Record<
+    string,
+    {
+      mappedName: string;
+      enabled: boolean;
+      type?: string;
+      displayOrder?: number;
+      isVisible?: boolean;
+      description?: string;
+    }
+  >; // 初始字段映射
   currentConfig?: FetchConfig; // 当前配置（从表单实时获取）
-  fieldMappings?: Record<string, { mappedName: string; enabled: boolean; type?: string; displayOrder?: number; isVisible?: boolean; description?: string; }>; // 当前字段映射
+  fieldMappings?: Record<
+    string,
+    {
+      mappedName: string;
+      enabled: boolean;
+      type?: string;
+      displayOrder?: number;
+      isVisible?: boolean;
+      description?: string;
+    }
+  >; // 当前字段映射
   formValid?: boolean; // 表单是否有效
   onConfigChange?: (config: FetchConfig) => void;
   onSmokeTestComplete?: (result: SmokeTestResponse) => void;
@@ -52,7 +72,19 @@ interface FetchConfigWrapperProps {
   onEnterAnnotation?: () => void;
   onEnterDataAnalysis?: () => void;
   sessionId?: string; // 添加sessionId用于显示历史数据
-  onFieldMappingsChange?: (mappings: Record<string, { mappedName: string; enabled: boolean; type?: string; displayOrder?: number; isVisible?: boolean; description?: string; }>) => void;
+  onFieldMappingsChange?: (
+    mappings: Record<
+      string,
+      {
+        mappedName: string;
+        enabled: boolean;
+        type?: string;
+        displayOrder?: number;
+        isVisible?: boolean;
+        description?: string;
+      }
+    >
+  ) => void;
 }
 
 export const FetchConfigWrapper: React.FC<FetchConfigWrapperProps> = ({
@@ -73,44 +105,73 @@ export const FetchConfigWrapper: React.FC<FetchConfigWrapperProps> = ({
   sessionId,
   onFieldMappingsChange,
 }) => {
-  const [loadedFields, setLoadedFields] = React.useState<Array<{ name: string; type: string; sampleValues: any[] }>>([]);
+  const [loadedFields, setLoadedFields] = React.useState<
+    Array<{ name: string; type: string; sampleValues: any[] }>
+  >([]);
   const [loadingFields, setLoadingFields] = React.useState(false);
   const [isFormValid, setIsFormValid] = React.useState(formValid);
 
-  console.log('[FetchConfigWrapper] initialFieldMappings:', initialFieldMappings);
-  console.log('[FetchConfigWrapper] smokeTestResult:', smokeTestResult);
-  console.log('[FetchConfigWrapper] fetchStatus:', fetchStatus);
-  console.log('[FetchConfigWrapper] currentConfig:', currentConfig);
-  console.log('[FetchConfigWrapper] fieldMappings:', fieldMappings);
-  
+  console.log(
+    "[FetchConfigWrapper] initialFieldMappings:",
+    initialFieldMappings
+  );
+  console.log("[FetchConfigWrapper] smokeTestResult:", smokeTestResult);
+  console.log("[FetchConfigWrapper] fetchStatus:", fetchStatus);
+  console.log("[FetchConfigWrapper] currentConfig:", currentConfig);
+  console.log("[FetchConfigWrapper] fieldMappings:", fieldMappings);
+
   // 检查模块2的显示条件
-  const shouldShowModule2 = smokeTestResult || fetchStatus?.status === "completed";
-  console.log('[FetchConfigWrapper] 模块2显示条件:', {
+  const shouldShowModule2 =
+    smokeTestResult || fetchStatus?.status === "completed";
+  console.log("[FetchConfigWrapper] 模块2显示条件:", {
     hasSmokeTestResult: !!smokeTestResult,
     fetchStatusCompleted: fetchStatus?.status === "completed",
-    shouldShowModule2
+    shouldShowModule2,
   });
 
   // 当数据已拉取时，从后端加载字段信息（包括样本数据）
   React.useEffect(() => {
     const loadFields = async () => {
       if (fetchStatus?.status === "completed" && sessionId) {
-        console.log('[FetchConfigWrapper] 加载字段信息（包括样本数据）...');
+        console.log("[FetchConfigWrapper] 加载字段信息（包括样本数据）...");
         setLoadingFields(true);
         try {
-          const response = await api.get(`/field-annotation/fields/${sessionId}`);
+          const response = await api.get(
+            `/field-annotation/fields/${sessionId}`
+          );
           if (response.data.success && response.data.fields) {
-            console.log('[FetchConfigWrapper] 加载到的字段:', response.data.fields);
+            console.log(
+              "[FetchConfigWrapper] 加载到的字段:",
+              response.data.fields
+            );
             const fields = response.data.fields.map((field: any) => ({
               name: field.name,
-              type: field.type || 'string',
+              type: field.type || "string",
               sampleValues: field.sampleValues || [], // 保留完整的样本值数组
             }));
             setLoadedFields(fields);
-            console.log('[FetchConfigWrapper] 处理后的字段（含样本数据）:', fields);
+            console.log(
+              "[FetchConfigWrapper] 处理后的字段（含样本数据）:",
+              fields
+            );
+
+            // 重要：不要覆盖现有的字段配置！
+            // 如果已经有 initialFieldMappings，说明用户已经配置过字段，不应该被覆盖
+            if (
+              !initialFieldMappings ||
+              Object.keys(initialFieldMappings).length === 0
+            ) {
+              console.log(
+                "[FetchConfigWrapper] 没有现有字段配置，可以创建默认配置"
+              );
+              // 只有在没有现有配置时才创建默认配置
+              // 这个逻辑已经在下面的渲染逻辑中处理了
+            } else {
+              console.log("[FetchConfigWrapper] 保留现有字段配置，不覆盖");
+            }
           }
         } catch (error) {
-          console.error('[FetchConfigWrapper] 加载字段失败:', error);
+          console.error("[FetchConfigWrapper] 加载字段失败:", error);
         } finally {
           setLoadingFields(false);
         }
@@ -118,7 +179,7 @@ export const FetchConfigWrapper: React.FC<FetchConfigWrapperProps> = ({
     };
     loadFields();
   }, [fetchStatus?.status, sessionId]);
-  
+
   return (
     <div className="fetch-config-wrapper">
       {/* 配置表单 */}
@@ -140,49 +201,49 @@ export const FetchConfigWrapper: React.FC<FetchConfigWrapperProps> = ({
       <div>
         {/* 拉取进度显示 */}
         {fetchStatus?.status === "running" && (
-            <Card
-              title="数据拉取进度"
-              style={{
-                marginBottom: 16,
-                borderRadius: 12,
-                boxShadow: "0 2px 8px rgba(0, 0, 0, 0.06)",
-              }}
-            >
-              <div style={{ textAlign: "center", padding: "20px" }}>
-                <Progress
-                  type="circle"
-                  percent={fetchStatus.progress || 0}
-                  status="active"
-                  format={percent => `${percent}%`}
-                  strokeColor={{
-                    "0%": "#1890ff",
-                    "100%": "#52c41a",
-                  }}
-                />
-                <div style={{ marginTop: 16 }}>
-                  <Text strong>正在拉取数据...</Text>
-                  {fetchStatus.completedPages && fetchStatus.totalPages && (
-                    <div style={{ marginTop: 8 }}>
-                      <Text type="secondary">
-                        已完成 {fetchStatus.completedPages} /{" "}
-                        {fetchStatus.totalPages} 页
-                      </Text>
-                    </div>
-                  )}
-                  {fetchStatus.totalRecords && (
-                    <div>
-                      <Text type="secondary">
-                        已获取 {fetchStatus.totalRecords} 条记录
-                      </Text>
-                    </div>
-                  )}
-                </div>
+          <Card
+            title="数据拉取进度"
+            style={{
+              marginBottom: 16,
+              borderRadius: 12,
+              boxShadow: "0 2px 8px rgba(0, 0, 0, 0.06)",
+            }}
+          >
+            <div style={{ textAlign: "center", padding: "20px" }}>
+              <Progress
+                type="circle"
+                percent={fetchStatus.progress || 0}
+                status="active"
+                format={(percent) => `${percent}%`}
+                strokeColor={{
+                  "0%": "#1890ff",
+                  "100%": "#52c41a",
+                }}
+              />
+              <div style={{ marginTop: 16 }}>
+                <Text strong>正在拉取数据...</Text>
+                {fetchStatus.completedPages && fetchStatus.totalPages && (
+                  <div style={{ marginTop: 8 }}>
+                    <Text type="secondary">
+                      已完成 {fetchStatus.completedPages} /{" "}
+                      {fetchStatus.totalPages} 页
+                    </Text>
+                  </div>
+                )}
+                {fetchStatus.totalRecords && (
+                  <div>
+                    <Text type="secondary">
+                      已获取 {fetchStatus.totalRecords} 条记录
+                    </Text>
+                  </div>
+                )}
               </div>
-            </Card>
-          )}
+            </div>
+          </Card>
+        )}
 
-          {/* 拉取完成状态 */}
-          {/* {fetchStatus?.status === 'completed' && (
+        {/* 拉取完成状态 */}
+        {/* {fetchStatus?.status === 'completed' && (
             <Card 
               style={{ 
                 marginBottom: 16,
@@ -223,60 +284,66 @@ export const FetchConfigWrapper: React.FC<FetchConfigWrapperProps> = ({
             </Card>
           )} */}
 
-          {/* 拉取失败状态 */}
-          {fetchStatus?.status === "failed" && fetchStatus.error && (
-            <Card
-              style={{
-                marginBottom: 16,
-                borderRadius: 12,
-                boxShadow: "0 2px 8px rgba(0, 0, 0, 0.06)",
-              }}
-            >
-              <Alert
-                type="error"
-                message="数据拉取失败"
-                description={fetchStatus.error}
-                showIcon
-              />
-            </Card>
-          )}
+        {/* 拉取失败状态 */}
+        {fetchStatus?.status === "failed" && fetchStatus.error && (
+          <Card
+            style={{
+              marginBottom: 16,
+              borderRadius: 12,
+              boxShadow: "0 2px 8px rgba(0, 0, 0, 0.06)",
+            }}
+          >
+            <Alert
+              type="error"
+              message="数据拉取失败"
+              description={fetchStatus.error}
+              showIcon
+            />
+          </Card>
+        )}
 
         {/* 模块2：数据预览 + 字段配置与标注 */}
         {/* 显示条件：进行了冒烟测试 或 已经拉取过数据 或 有保存的字段映射 */}
-        {(smokeTestResult || fetchStatus?.status === "completed" || (initialFieldMappings && Object.keys(initialFieldMappings).length > 0)) && (
+        {(smokeTestResult ||
+          fetchStatus?.status === "completed" ||
+          (initialFieldMappings &&
+            Object.keys(initialFieldMappings).length > 0)) && (
           <div>
             {/* 数据预览 */}
             {fetchStatus?.status === "completed" && sessionId ? (
               <>
-                <FetchedDataPreview 
-                  sessionId={sessionId} 
-                  height={500}
-                />
+                <FetchedDataPreview sessionId={sessionId} height={500} />
                 {/* 字段配置与标注 - 只在已拉取数据时显示 */}
                 {(() => {
-                  const hasFieldMappings = initialFieldMappings && Object.keys(initialFieldMappings).length > 0;
+                  const hasFieldMappings =
+                    initialFieldMappings &&
+                    Object.keys(initialFieldMappings).length > 0;
                   const hasLoadedFields = loadedFields.length > 0;
                   const shouldShow = hasFieldMappings || hasLoadedFields;
-                  
-                  console.log('[FetchConfigWrapper] FieldSelector 显示条件:', {
+
+                  console.log("[FetchConfigWrapper] FieldSelector 显示条件:", {
                     hasInitialFieldMappings: !!initialFieldMappings,
-                    keysLength: initialFieldMappings ? Object.keys(initialFieldMappings).length : 0,
+                    keysLength: initialFieldMappings
+                      ? Object.keys(initialFieldMappings).length
+                      : 0,
                     hasLoadedFields,
                     loadedFieldsLength: loadedFields.length,
-                    willShow: shouldShow
+                    willShow: shouldShow,
                   });
-                  
+
                   if (!shouldShow) return null;
-                  
+
                   // 使用 loadedFields（包含样本数据），如果有 initialFieldMappings 则合并配置
                   let fields = loadedFields;
                   let value = {};
-                  
+
                   if (hasLoadedFields) {
                     // 如果有 initialFieldMappings，将其配置合并到字段中
                     if (hasFieldMappings) {
                       value = initialFieldMappings;
-                      console.log('[FetchConfigWrapper] 使用 loadedFields（含样本数据）+ initialFieldMappings（配置）');
+                      console.log(
+                        "[FetchConfigWrapper] 使用 loadedFields（含样本数据）+ initialFieldMappings（配置）"
+                      );
                     } else {
                       // 没有 initialFieldMappings，创建默认配置
                       const defaultMappings: Record<string, any> = {};
@@ -287,31 +354,35 @@ export const FetchConfigWrapper: React.FC<FetchConfigWrapperProps> = ({
                           type: field.type,
                           displayOrder: index + 1,
                           isVisible: true,
-                          description: '',
+                          description: "",
                         };
                       });
                       value = defaultMappings;
-                      console.log('[FetchConfigWrapper] 使用 loadedFields + 默认配置');
+                      console.log(
+                        "[FetchConfigWrapper] 使用 loadedFields + 默认配置"
+                      );
                     }
                   } else if (hasFieldMappings) {
                     // 只有 initialFieldMappings，没有 loadedFields（不应该发生，但作为后备）
-                    fields = Object.keys(initialFieldMappings).map(key => ({
+                    fields = Object.keys(initialFieldMappings).map((key) => ({
                       name: key,
-                      type: initialFieldMappings[key].type || 'string',
-                      sampleValues: [] // 空数组而不是 null
+                      type: initialFieldMappings[key].type || "string",
+                      sampleValues: [], // 空数组而不是 null
                     }));
                     value = initialFieldMappings;
-                    console.log('[FetchConfigWrapper] 只有 initialFieldMappings（无样本数据）');
+                    console.log(
+                      "[FetchConfigWrapper] 只有 initialFieldMappings（无样本数据）"
+                    );
                   }
-                  
+
                   return (
                     <div style={{ marginTop: 16 }}>
                       <Card size="small" loading={loadingFields}>
-                        <FieldSelector
+                        <EnhancedFieldSelector
                           fields={fields}
                           value={value}
                           onChange={onFieldMappingsChange || (() => {})}
-                          readonly={fetchStatus?.status === 'completed'}
+                          readonly={fetchStatus?.status === "completed"}
                         />
                       </Card>
                     </div>
@@ -320,7 +391,7 @@ export const FetchConfigWrapper: React.FC<FetchConfigWrapperProps> = ({
               </>
             ) : (
               /* DataPreview 内部已经包含 FieldSelector，不需要额外添加 */
-              <DataPreview 
+              <DataPreview
                 testResult={smokeTestResult || undefined}
                 initialFieldMappings={initialFieldMappings}
                 onFieldMappingsChange={onFieldMappingsChange}
@@ -338,16 +409,19 @@ export const FetchConfigWrapper: React.FC<FetchConfigWrapperProps> = ({
                       disabled={!isFormValid}
                       onClick={() => {
                         // 使用 currentConfig 或 initialValues
-                        const config = currentConfig || (initialValues as FetchConfig);
+                        const config =
+                          currentConfig || (initialValues as FetchConfig);
                         if (!config || !config.apiUrl) {
-                          console.warn('[FetchConfigWrapper] 配置为空，无法保存');
+                          console.warn(
+                            "[FetchConfigWrapper] 配置为空，无法保存"
+                          );
                           return;
                         }
                         if (onSaveConfig) {
                           // 清理不需要的字段
                           const cleanConfig: FetchConfig = {
                             apiUrl: config.apiUrl,
-                            method: config.method || 'GET',
+                            method: config.method || "GET",
                             headers: config.headers || {},
                             queryParams: config.queryParams || [],
                             enablePagination: config.enablePagination || false,
@@ -369,24 +443,44 @@ export const FetchConfigWrapper: React.FC<FetchConfigWrapperProps> = ({
                   </Tooltip>
                 </Col>
                 <Col span={12}>
-                  <Tooltip title={!isFormValid ? "请先完成API配置" : fieldMappings && Object.keys(fieldMappings).length > 0 && Object.values(fieldMappings).filter(m => m.enabled).length === 0 ? "请至少选择一个字段进行入库" : ""}>
+                  <Tooltip
+                    title={
+                      !isFormValid
+                        ? "请先完成API配置"
+                        : fieldMappings &&
+                          Object.keys(fieldMappings).length > 0 &&
+                          Object.values(fieldMappings).filter((m) => m.enabled)
+                            .length === 0
+                        ? "请至少选择一个字段进行入库"
+                        : ""
+                    }
+                  >
                     <Button
                       type="primary"
                       block
                       loading={loading}
-                      disabled={!isFormValid || (fieldMappings && Object.keys(fieldMappings).length > 0 && Object.values(fieldMappings).filter(m => m.enabled).length === 0)}
+                      disabled={
+                        !isFormValid ||
+                        (fieldMappings &&
+                          Object.keys(fieldMappings).length > 0 &&
+                          Object.values(fieldMappings).filter((m) => m.enabled)
+                            .length === 0)
+                      }
                       onClick={() => {
                         // 使用 currentConfig 或 initialValues
-                        const config = currentConfig || (initialValues as FetchConfig);
+                        const config =
+                          currentConfig || (initialValues as FetchConfig);
                         if (!config || !config.apiUrl) {
-                          console.warn('[FetchConfigWrapper] 配置为空，无法开始拉取');
+                          console.warn(
+                            "[FetchConfigWrapper] 配置为空，无法开始拉取"
+                          );
                           return;
                         }
                         if (onStartFetch) {
                           // 清理不需要的字段
                           const cleanConfig: FetchConfig = {
                             apiUrl: config.apiUrl,
-                            method: config.method || 'GET',
+                            method: config.method || "GET",
                             headers: config.headers || {},
                             queryParams: config.queryParams || [],
                             enablePagination: config.enablePagination || false,
