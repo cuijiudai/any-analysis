@@ -57,6 +57,22 @@ export class FieldAnnotation {
   @Column({ name: "processing_params", type: "json", nullable: true })
   processingParams: string[] | null; // 处理函数的参数字段列表
 
+  @Column({
+    name: "is_unique_key",
+    type: "boolean",
+    default: false,
+    nullable: true,
+  })
+  isUniqueKey: boolean; // 是否为唯一索引字段
+
+  @Column({
+    name: "is_indexed",
+    type: "boolean",
+    default: false,
+    nullable: true,
+  })
+  isIndexed: boolean; // 是否为普通索引字段
+
   @CreateDateColumn({ name: "created_at" })
   createdAt: Date;
 

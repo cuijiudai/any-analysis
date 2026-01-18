@@ -58,6 +58,8 @@ interface FieldMapping {
   isCustomField?: boolean; // 是否为用户手动添加的字段
   processingCode?: string; // JS处理代码
   processingParams?: string[]; // 处理函数的参数字段列表
+  isUniqueKey?: boolean; // 是否为唯一索引字段
+  isIndexed?: boolean; // 是否为普通索引字段
 }
 
 interface FieldSelectorProps {
@@ -74,6 +76,8 @@ interface FieldSelectorProps {
       isCustomField?: boolean;
       processingCode?: string;
       processingParams?: string[];
+      isUniqueKey?: boolean;
+      isIndexed?: boolean;
     }
   >;
   onChange?: (
@@ -89,6 +93,8 @@ interface FieldSelectorProps {
         isCustomField?: boolean;
         processingCode?: string;
         processingParams?: string[];
+        isUniqueKey?: boolean;
+        isIndexed?: boolean;
       }
     >
   ) => void;
@@ -147,6 +153,8 @@ const EnhancedFieldSelector: React.FC<FieldSelectorProps> = ({
             !!(fieldValue?.processingCode && fieldValue.processingCode.trim()),
           processingCode: fieldValue?.processingCode || "",
           processingParams: fieldValue?.processingParams || [],
+          isUniqueKey: fieldValue?.isUniqueKey || false,
+          isIndexed: fieldValue?.isIndexed || false,
         });
       });
     }
@@ -176,6 +184,8 @@ const EnhancedFieldSelector: React.FC<FieldSelectorProps> = ({
             isCustomField: true,
             processingCode: fieldValue.processingCode || "",
             processingParams: fieldValue.processingParams || [],
+            isUniqueKey: fieldValue.isUniqueKey || false,
+            isIndexed: fieldValue.isIndexed || false,
           });
         }
       });
@@ -207,6 +217,8 @@ const EnhancedFieldSelector: React.FC<FieldSelectorProps> = ({
         isCustomField?: boolean;
         processingCode?: string;
         processingParams?: string[];
+        isUniqueKey?: boolean;
+        isIndexed?: boolean;
       }
     > = {};
     mappings.forEach((mapping) => {
@@ -220,6 +232,8 @@ const EnhancedFieldSelector: React.FC<FieldSelectorProps> = ({
         isCustomField: mapping.isCustomField,
         processingCode: mapping.processingCode,
         processingParams: mapping.processingParams,
+        isUniqueKey: mapping.isUniqueKey,
+        isIndexed: mapping.isIndexed,
       };
     });
     onChange?.(result);
@@ -469,6 +483,57 @@ const EnhancedFieldSelector: React.FC<FieldSelectorProps> = ({
           unCheckedChildren={<EyeInvisibleOutlined />}
           onChange={(checked) =>
             updateFieldMapping(record.originalName, { isVisible: checked })
+          }
+        />
+      ),
+    },
+    {
+      title: (
+        <Tooltip title="唯一索引：该字段值不允许重复，用于数据去重">
+          <span>
+            唯一 <InfoCircleOutlined style={{ fontSize: 12, color: "#999" }} />
+          </span>
+        </Tooltip>
+      ),
+      dataIndex: "isUniqueKey",
+      key: "isUniqueKey",
+      width: 60,
+      align: "center",
+      render: (isUniqueKey: boolean, record) => (
+        <Switch
+          checked={isUniqueKey}
+          size="small"
+          disabled={!record.enabled || readonly}
+          onChange={(checked) => {
+            // 如果设置为唯一索引，自动取消普通索引
+            const updates: Partial<FieldMapping> = { isUniqueKey: checked };
+            if (checked) {
+              updates.isIndexed = false;
+            }
+            updateFieldMapping(record.originalName, updates);
+          }}
+        />
+      ),
+    },
+    {
+      title: (
+        <Tooltip title="普通索引：加速该字段的查询，适用于经常作为筛选条件的字段">
+          <span>
+            索引 <InfoCircleOutlined style={{ fontSize: 12, color: "#999" }} />
+          </span>
+        </Tooltip>
+      ),
+      dataIndex: "isIndexed",
+      key: "isIndexed",
+      width: 60,
+      align: "center",
+      render: (isIndexed: boolean, record) => (
+        <Switch
+          checked={isIndexed}
+          size="small"
+          disabled={!record.enabled || readonly || record.isUniqueKey}
+          onChange={(checked) =>
+            updateFieldMapping(record.originalName, { isIndexed: checked })
           }
         />
       ),

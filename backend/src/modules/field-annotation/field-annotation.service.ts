@@ -85,7 +85,7 @@ export class FieldAnnotationService {
       );
       const fieldsFromAnnotations: FieldInfo[] = annotations.map(
         (annotation) => ({
-          name: annotation.fieldName, // 使用原始字段名
+          name: annotation.mappedName || annotation.fieldName, // 使用入库字段名（mappedName）
           type: annotation.fieldType || "string",
           suggestedLabel: annotation.label,
           sampleValues: [],
@@ -118,10 +118,10 @@ export class FieldAnnotationService {
       .map((field) => {
         const annotation = annotationByMappedName.get(field.name);
         this.logger.log(
-          `字段 ${field.name} (数据库列名) -> 原始字段名: ${annotation?.fieldName || field.name}, label: ${annotation?.label}`
+          `字段 ${field.name} (数据库列名/mappedName) -> 原始字段名: ${annotation?.fieldName || field.name}, label: ${annotation?.label}`
         );
         return {
-          name: annotation?.fieldName || field.name, // 使用原始字段名，如果找不到标注则使用数据库列名
+          name: field.name, // 使用数据库列名（mappedName），这是数据分析时实际使用的字段名
           type: field.type,
           suggestedLabel: field.suggestedLabel,
           sampleValues: field.sampleValues,
@@ -134,15 +134,13 @@ export class FieldAnnotationService {
       fieldsWithAnnotations.map((f) => f.name)
     );
     annotations.forEach((annotation) => {
-      if (
-        annotation.isCustomField &&
-        !existingFieldNames.has(annotation.fieldName)
-      ) {
+      const mappedName = annotation.mappedName || annotation.fieldName;
+      if (annotation.isCustomField && !existingFieldNames.has(mappedName)) {
         this.logger.log(
-          `添加自定义字段: ${annotation.fieldName}, processingCode: ${annotation.processingCode?.substring(0, 50)}`
+          `添加自定义字段: ${mappedName}, processingCode: ${annotation.processingCode?.substring(0, 50)}`
         );
         fieldsWithAnnotations.push({
-          name: annotation.fieldName,
+          name: mappedName, // 使用入库字段名（mappedName）
           type: annotation.fieldType || "string",
           suggestedLabel: annotation.label,
           sampleValues: [],
@@ -280,6 +278,8 @@ export class FieldAnnotationService {
       isVisible?: boolean;
       enabled?: boolean;
       fieldType?: FieldType | string;
+      isUniqueKey?: boolean;
+      isIndexed?: boolean;
     }>
   ): Promise<FieldAnnotation[]> {
     // 验证会话存在
@@ -294,16 +294,32 @@ export class FieldAnnotationService {
     const savedAnnotations: FieldAnnotation[] = [];
 
     for (const annotationData of annotations) {
-      // 查找或创建标注
+      // 查找现有标注：先通过 fieldName 查找，如果找不到再通过 mappedName 查找
       let annotation = await this.fieldAnnotationRepository.findOne({
         where: { sessionId, fieldName: annotationData.fieldName },
       });
+
+      // 如果通过 fieldName 找不到，尝试通过 mappedName 查找（兼容旧数据）
+      if (!annotation && annotationData.mappedName) {
+        annotation = await this.fieldAnnotationRepository.findOne({
+          where: { sessionId, mappedName: annotationData.mappedName },
+        });
+        // 如果通过 mappedName 找到了，更新 fieldName 为正确的原始字段名
+        if (annotation) {
+          this.logger.log(
+            `通过 mappedName ${annotationData.mappedName} 找到标注，更新 fieldName 为 ${annotationData.fieldName}`
+          );
+        }
+      }
 
       if (!annotation) {
         annotation = this.fieldAnnotationRepository.create({
           sessionId,
           fieldName: annotationData.fieldName,
         });
+      } else {
+        // 确保 fieldName 是原始字段名
+        annotation.fieldName = annotationData.fieldName;
       }
 
       // 更新字段
@@ -315,6 +331,8 @@ export class FieldAnnotationService {
       annotation.displayOrder = annotationData.displayOrder ?? 0;
       annotation.isVisible = annotationData.isVisible ?? true;
       annotation.enabled = annotationData.enabled ?? true;
+      annotation.isUniqueKey = annotationData.isUniqueKey ?? false;
+      annotation.isIndexed = annotationData.isIndexed ?? false;
 
       // 处理字段类型
       if (annotationData.fieldType) {

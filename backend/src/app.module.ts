@@ -10,6 +10,7 @@ import { FieldAnnotationModule } from "./modules/field-annotation/field-annotati
 import { DataAnalysisModule } from "./modules/data-analysis/data-analysis.module";
 import { AuthModule } from "./modules/auth/auth.module";
 import { MarketModule } from "./modules/market/market.module";
+import { ToolModule } from "./modules/tool/tool.module";
 import { HealthController } from "./health/health.controller";
 
 @Module({
@@ -27,6 +28,7 @@ import { HealthController } from "./health/health.controller";
     DataAnalysisModule,
     AuthModule,
     MarketModule,
+    ToolModule,
   ],
   controllers: [HealthController],
   providers: [DatabaseInitService, FieldProcessorService],

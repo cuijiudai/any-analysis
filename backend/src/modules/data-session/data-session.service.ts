@@ -1,14 +1,18 @@
-import { Injectable, NotFoundException, BadRequestException } from '@nestjs/common';
-import { InjectRepository } from '@nestjs/typeorm';
-import { Repository, DataSource } from 'typeorm';
-import { DataSession, SessionStatus } from '../../entities/data-session.entity';
-import { FetchConfig } from '../../entities/fetch-config.entity';
-import { FieldAnnotation } from '../../entities/field-annotation.entity';
-import { ChartConfig } from '../../entities/chart-config.entity';
-import { DataTableSchema } from '../../entities/data-table-schema.entity';
-import { MarketSession } from '../../entities/market-session.entity';
-import { DynamicTableUtil } from '../../common/database-utils';
-import { CreateSessionDto, UpdateSessionDto, SessionListQueryDto } from './dto';
+import {
+  Injectable,
+  NotFoundException,
+  BadRequestException,
+} from "@nestjs/common";
+import { InjectRepository } from "@nestjs/typeorm";
+import { Repository, DataSource } from "typeorm";
+import { DataSession, SessionStatus } from "../../entities/data-session.entity";
+import { FetchConfig } from "../../entities/fetch-config.entity";
+import { FieldAnnotation } from "../../entities/field-annotation.entity";
+import { ChartConfig } from "../../entities/chart-config.entity";
+import { DataTableSchema } from "../../entities/data-table-schema.entity";
+import { MarketSession } from "../../entities/market-session.entity";
+import { DynamicTableUtil } from "../../common/database-utils";
+import { CreateSessionDto, UpdateSessionDto, SessionListQueryDto } from "./dto";
 
 @Injectable()
 export class DataSessionService {
@@ -25,13 +29,16 @@ export class DataSessionService {
     private readonly dataTableSchemaRepository: Repository<DataTableSchema>,
     @InjectRepository(MarketSession)
     private readonly marketSessionRepository: Repository<MarketSession>,
-    private readonly dataSource: DataSource,
+    private readonly dataSource: DataSource
   ) {}
 
   /**
    * 创建新的数据会话
    */
-  async createSession(createSessionDto: CreateSessionDto, userId: string): Promise<DataSession> {
+  async createSession(
+    createSessionDto: CreateSessionDto,
+    userId: string
+  ): Promise<DataSession> {
     const session = this.sessionRepository.create({
       name: createSessionDto.name,
       userId: userId,
@@ -52,7 +59,12 @@ export class DataSessionService {
 
     const session = await this.sessionRepository.findOne({
       where: whereCondition,
-      relations: ['fetchConfig', 'fieldAnnotations', 'chartConfigs', 'dataTableSchemas'],
+      relations: [
+        "fetchConfig",
+        "fieldAnnotations",
+        "chartConfigs",
+        "dataTableSchemas",
+      ],
     });
 
     if (!session) {
@@ -65,7 +77,12 @@ export class DataSessionService {
       // 重新获取更新后的会话
       const updatedSession = await this.sessionRepository.findOne({
         where: whereCondition,
-        relations: ['fetchConfig', 'fieldAnnotations', 'chartConfigs', 'dataTableSchemas'],
+        relations: [
+          "fetchConfig",
+          "fieldAnnotations",
+          "chartConfigs",
+          "dataTableSchemas",
+        ],
       });
       return updatedSession || session;
     } catch (error) {
@@ -77,31 +94,35 @@ export class DataSessionService {
   /**
    * 获取会话列表
    */
-  async getSessionList(queryDto: SessionListQueryDto, userId: string): Promise<{
+  async getSessionList(
+    queryDto: SessionListQueryDto,
+    userId: string
+  ): Promise<{
     sessions: (DataSession & { isShared?: boolean })[];
     total: number;
     page: number;
     pageSize: number;
   }> {
     const { page = 1, pageSize = 10, status, search } = queryDto;
-    
-    const queryBuilder = this.sessionRepository.createQueryBuilder('session')
-      .leftJoinAndSelect('session.fetchConfig', 'fetchConfig')
-      .leftJoinAndSelect('session.chartConfigs', 'chartConfigs')
-      .leftJoinAndSelect('session.dataTableSchemas', 'dataTableSchemas')
-      .leftJoin('market_sessions', 'marketSession', 'marketSession.session_id = session.id AND marketSession.status = :marketStatus', { marketStatus: 'enabled' })
-      .addSelect('marketSession.id', 'marketSession_id')
-      .where('session.userId = :userId', { userId })
-      .andWhere('session.userId IS NOT NULL');
+
+    const queryBuilder = this.sessionRepository
+      .createQueryBuilder("session")
+      .leftJoinAndSelect("session.fetchConfig", "fetchConfig")
+      .leftJoinAndSelect("session.chartConfigs", "chartConfigs")
+      .leftJoinAndSelect("session.dataTableSchemas", "dataTableSchemas")
+      .where("session.userId = :userId", { userId })
+      .andWhere("session.userId IS NOT NULL");
 
     // 状态筛选
     if (status) {
-      queryBuilder.andWhere('session.status = :status', { status });
+      queryBuilder.andWhere("session.status = :status", { status });
     }
 
     // 搜索筛选
     if (search) {
-      queryBuilder.andWhere('session.name LIKE :search', { search: `%${search}%` });
+      queryBuilder.andWhere("session.name LIKE :search", {
+        search: `%${search}%`,
+      });
     }
 
     // 分页
@@ -109,27 +130,47 @@ export class DataSessionService {
     queryBuilder.skip(skip).take(pageSize);
 
     // 排序
-    queryBuilder.orderBy('session.updatedAt', 'DESC');
+    queryBuilder.orderBy("session.updatedAt", "DESC");
 
-    // 获取总数（不包含分享状态查询）
-    const countQueryBuilder = this.sessionRepository.createQueryBuilder('session')
-      .where('session.userId = :userId', { userId })
-      .andWhere('session.userId IS NOT NULL');
-    
+    // 获取总数
+    const countQueryBuilder = this.sessionRepository
+      .createQueryBuilder("session")
+      .where("session.userId = :userId", { userId })
+      .andWhere("session.userId IS NOT NULL");
+
     if (status) {
-      countQueryBuilder.andWhere('session.status = :status', { status });
+      countQueryBuilder.andWhere("session.status = :status", { status });
     }
     if (search) {
-      countQueryBuilder.andWhere('session.name LIKE :search', { search: `%${search}%` });
+      countQueryBuilder.andWhere("session.name LIKE :search", {
+        search: `%${search}%`,
+      });
     }
-    
+
     const total = await countQueryBuilder.getCount();
-    
-    // 获取带分享状态的数据
-    const rawResults = await queryBuilder.getRawAndEntities();
-    const sessionsWithShareStatus = rawResults.entities.map((session, index) => ({
+
+    // 获取会话列表
+    const sessions = await queryBuilder.getMany();
+
+    // 获取这些会话的分享状态
+    const sessionIds = sessions.map((s) => s.id);
+    const sharedSessionIds = new Set<string>();
+
+    if (sessionIds.length > 0) {
+      const sharedSessions = await this.marketSessionRepository
+        .createQueryBuilder("ms")
+        .select("ms.sessionId")
+        .where("ms.sessionId IN (:...sessionIds)", { sessionIds })
+        .andWhere("ms.status = :status", { status: "enabled" })
+        .getMany();
+
+      sharedSessions.forEach((ms) => sharedSessionIds.add(ms.sessionId));
+    }
+
+    // 合并分享状态
+    const sessionsWithShareStatus = sessions.map((session) => ({
       ...session,
-      isShared: !!rawResults.raw[index]?.marketSession_id
+      isShared: sharedSessionIds.has(session.id),
     }));
 
     // 为每个会话计算并更新状态
@@ -152,7 +193,11 @@ export class DataSessionService {
   /**
    * 更新会话信息
    */
-  async updateSession(id: string, updateSessionDto: UpdateSessionDto, userId: string): Promise<DataSession> {
+  async updateSession(
+    id: string,
+    updateSessionDto: UpdateSessionDto,
+    userId: string
+  ): Promise<DataSession> {
     const session = await this.getSessionById(id, userId);
 
     // 验证状态转换的合法性
@@ -182,7 +227,10 @@ export class DataSessionService {
 
       for (const schema of dataTableSchemas) {
         try {
-          await DynamicTableUtil.dropDynamicTable(this.dataSource, schema.tableName);
+          await DynamicTableUtil.dropDynamicTable(
+            this.dataSource,
+            schema.tableName
+          );
         } catch (error) {
           console.warn(`删除动态表 ${schema.tableName} 失败:`, error.message);
         }
@@ -201,10 +249,10 @@ export class DataSessionService {
       await queryRunner.manager.delete(FetchConfig, { sessionId: id });
 
       // 6. 删除数据视图
-      await queryRunner.manager.delete('DataView', { sessionId: id });
+      await queryRunner.manager.delete("DataView", { sessionId: id });
 
       // 7. 删除市场会话（如果有分享到市场）
-      await queryRunner.manager.delete('MarketSession', { sessionId: id });
+      await queryRunner.manager.delete("MarketSession", { sessionId: id });
 
       // 8. 最后删除会话记录
       await queryRunner.manager.delete(DataSession, { id });
@@ -284,7 +332,11 @@ export class DataSessionService {
   /**
    * 复制会话
    */
-  async duplicateSession(id: string, newName?: string, userId?: string): Promise<DataSession> {
+  async duplicateSession(
+    id: string,
+    newName?: string,
+    userId?: string
+  ): Promise<DataSession> {
     const originalSession = await this.getSessionById(id);
 
     const queryRunner = this.dataSource.createQueryRunner();
@@ -306,9 +358,17 @@ export class DataSessionService {
           sessionId: savedSession.id,
           apiUrl: originalSession.fetchConfig.apiUrl,
           method: originalSession.fetchConfig.method,
-          headers: originalSession.fetchConfig.headers ? JSON.parse(JSON.stringify(originalSession.fetchConfig.headers)) : null,
-          queryParams: originalSession.fetchConfig.queryParams ? JSON.parse(JSON.stringify(originalSession.fetchConfig.queryParams)) : null,
-          data: originalSession.fetchConfig.data ? JSON.parse(JSON.stringify(originalSession.fetchConfig.data)) : null,
+          headers: originalSession.fetchConfig.headers
+            ? JSON.parse(JSON.stringify(originalSession.fetchConfig.headers))
+            : null,
+          queryParams: originalSession.fetchConfig.queryParams
+            ? JSON.parse(
+                JSON.stringify(originalSession.fetchConfig.queryParams)
+              )
+            : null,
+          data: originalSession.fetchConfig.data
+            ? JSON.parse(JSON.stringify(originalSession.fetchConfig.data))
+            : null,
           enablePagination: originalSession.fetchConfig.enablePagination,
           paginationType: originalSession.fetchConfig.paginationType,
           pageField: originalSession.fetchConfig.pageField,
@@ -323,20 +383,33 @@ export class DataSessionService {
 
       // 复制字段标注
       if (originalSession.fieldAnnotations?.length > 0) {
-        const newAnnotations = originalSession.fieldAnnotations.map(annotation => {
-          const { id: _, sessionId: __, createdAt: ___, ...annotationData } = annotation;
-          return this.fieldAnnotationRepository.create({
-            ...annotationData,
-            sessionId: savedSession.id,
-          });
-        });
+        const newAnnotations = originalSession.fieldAnnotations.map(
+          (annotation) => {
+            const {
+              id: _,
+              sessionId: __,
+              createdAt: ___,
+              ...annotationData
+            } = annotation;
+            return this.fieldAnnotationRepository.create({
+              ...annotationData,
+              sessionId: savedSession.id,
+            });
+          }
+        );
         await queryRunner.manager.save(newAnnotations);
       }
 
       // 复制图表配置
       if (originalSession.chartConfigs?.length > 0) {
-        const newChartConfigs = originalSession.chartConfigs.map(chart => {
-          const { id: _, sessionId: __, createdAt: ___, updatedAt: ____, ...chartData } = chart;
+        const newChartConfigs = originalSession.chartConfigs.map((chart) => {
+          const {
+            id: _,
+            sessionId: __,
+            createdAt: ___,
+            updatedAt: ____,
+            ...chartData
+          } = chart;
           return this.chartConfigRepository.create({
             ...chartData,
             sessionId: savedSession.id,
@@ -372,7 +445,11 @@ export class DataSessionService {
   /**
    * 更新会话状态
    */
-  async updateStatus(id: string, status: SessionStatus, userId?: string): Promise<DataSession> {
+  async updateStatus(
+    id: string,
+    status: SessionStatus,
+    userId?: string
+  ): Promise<DataSession> {
     if (userId) {
       return await this.updateSession(id, { status }, userId);
     } else {
@@ -381,7 +458,7 @@ export class DataSessionService {
       if (!session) {
         throw new NotFoundException(`会话 ${id} 不存在`);
       }
-      
+
       this.validateStatusTransition(session.status, status);
       session.status = status;
       return await this.sessionRepository.save(session);
@@ -391,11 +468,20 @@ export class DataSessionService {
   /**
    * 验证状态转换的合法性
    */
-  private validateStatusTransition(currentStatus: SessionStatus, newStatus: SessionStatus): void {
+  private validateStatusTransition(
+    currentStatus: SessionStatus,
+    newStatus: SessionStatus
+  ): void {
     const validTransitions: Record<SessionStatus, SessionStatus[]> = {
       [SessionStatus.UNFETCHED]: [SessionStatus.FETCHED],
-      [SessionStatus.FETCHED]: [SessionStatus.ANALYZED, SessionStatus.UNFETCHED],
-      [SessionStatus.ANALYZED]: [SessionStatus.FETCHED, SessionStatus.UNFETCHED],
+      [SessionStatus.FETCHED]: [
+        SessionStatus.ANALYZED,
+        SessionStatus.UNFETCHED,
+      ],
+      [SessionStatus.ANALYZED]: [
+        SessionStatus.FETCHED,
+        SessionStatus.UNFETCHED,
+      ],
     };
 
     if (!validTransitions[currentStatus]?.includes(newStatus)) {
@@ -410,7 +496,7 @@ export class DataSessionService {
    */
   async isSessionShared(sessionId: string, userId: string): Promise<boolean> {
     const marketSession = await this.marketSessionRepository.findOne({
-      where: { sessionId, userId, status: 'enabled' as any },
+      where: { sessionId, userId, status: "enabled" as any },
     });
     return !!marketSession;
   }
@@ -421,7 +507,7 @@ export class DataSessionService {
   async calculateAndUpdateStatus(sessionId: string): Promise<SessionStatus> {
     const session = await this.sessionRepository.findOne({
       where: { id: sessionId },
-      relations: ['fetchConfig', 'chartConfigs', 'dataTableSchemas'],
+      relations: ["fetchConfig", "chartConfigs", "dataTableSchemas"],
     });
 
     if (!session) {

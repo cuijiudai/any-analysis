@@ -9,6 +9,7 @@ import HistoryPage from "./pages/HistoryPage";
 import SessionListPage from "./pages/SessionListPage";
 import LoginPage from "./pages/LoginPage";
 import MarketPage from "./pages/MarketPage";
+import ToolManagementPage from "./pages/ToolManagementPage";
 import { AuthProvider, useAuth } from "./contexts/AuthContext";
 import ProtectedRoute from "./components/ProtectedRoute";
 
@@ -20,10 +21,10 @@ const AppHeader: React.FC = () => {
 
   const getSelectedKey = () => {
     const path = location.pathname;
-    if (path === '/') return 'home';
-    if (path.startsWith('/sessions')) return 'sessions';
-    if (path.startsWith('/market')) return 'market';
-    return '';
+    if (path === "/") return "home";
+    if (path.startsWith("/sessions")) return "sessions";
+    if (path.startsWith("/market")) return "market";
+    return "";
   };
 
   const handleLogout = () => {
@@ -42,10 +43,21 @@ const AppHeader: React.FC = () => {
       }}
     >
       <div style={{ display: "flex", alignItems: "center" }}>
-        <h1 style={{ margin: 0, fontSize: "20px", color: "#1890ff", marginRight: 24 }}>
+        <h1
+          style={{
+            margin: 0,
+            fontSize: "20px",
+            color: "#1890ff",
+            marginRight: 24,
+          }}
+        >
           数据拉取与分析系统
         </h1>
-        <Menu mode="horizontal" style={{ border: "none", flex: 1 }} selectedKeys={[getSelectedKey()]}>
+        <Menu
+          mode="horizontal"
+          style={{ border: "none", flex: 1 }}
+          selectedKeys={[getSelectedKey()]}
+        >
           <Menu.Item key="home">
             <Link to="/">首页</Link>
           </Menu.Item>
@@ -59,11 +71,7 @@ const AppHeader: React.FC = () => {
       </div>
       <div>
         {isAuthenticated ? (
-          <Button 
-            type="text" 
-            icon={<LogoutOutlined />}
-            onClick={handleLogout}
-          >
+          <Button type="text" icon={<LogoutOutlined />} onClick={handleLogout}>
             {user?.nickname || user?.username}
           </Button>
         ) : (
@@ -80,19 +88,69 @@ const App: React.FC = () => {
   return (
     <AuthProvider>
       <Layout style={{ height: "100vh" }}>
-      <AppHeader />
-      <Content style={{background:'#fff'}}>
-        <Routes>
-          <Route path="/" element={<ProtectedRoute><MainWorkflowPage /></ProtectedRoute>} />
-          <Route path="/fetch/:sessionId" element={<ProtectedRoute><MainWorkflowPage /></ProtectedRoute>} />
-          <Route path="/view/:sessionId" element={<ProtectedRoute><DataViewPage /></ProtectedRoute>} />
-          <Route path="/workflow/:sessionId" element={<ProtectedRoute><WorkflowPage /></ProtectedRoute>} />
-          <Route path="/sessions" element={<ProtectedRoute><SessionListPage /></ProtectedRoute>} />
-          <Route path="/history" element={<ProtectedRoute><HistoryPage /></ProtectedRoute>} />
-          <Route path="/login" element={<LoginPage />} />
-          <Route path="/market" element={<MarketPage />} />
-        </Routes>
-      </Content>
+        <AppHeader />
+        <Content style={{ background: "#fff" }}>
+          <Routes>
+            <Route
+              path="/"
+              element={
+                <ProtectedRoute>
+                  <MainWorkflowPage />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/fetch/:sessionId"
+              element={
+                <ProtectedRoute>
+                  <MainWorkflowPage />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/view/:sessionId"
+              element={
+                <ProtectedRoute>
+                  <DataViewPage />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/sessions/:sessionId/tools"
+              element={
+                <ProtectedRoute>
+                  <ToolManagementPage />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/workflow/:sessionId"
+              element={
+                <ProtectedRoute>
+                  <WorkflowPage />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/sessions"
+              element={
+                <ProtectedRoute>
+                  <SessionListPage />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/history"
+              element={
+                <ProtectedRoute>
+                  <HistoryPage />
+                </ProtectedRoute>
+              }
+            />
+            <Route path="/login" element={<LoginPage />} />
+            <Route path="/market" element={<MarketPage />} />
+          </Routes>
+        </Content>
       </Layout>
     </AuthProvider>
   );

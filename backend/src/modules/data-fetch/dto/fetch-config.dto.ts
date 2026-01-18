@@ -110,6 +110,8 @@ export class CreateFetchConfigDto {
     isCustomField?: boolean; // 是否为用户手动添加的字段
     processingCode?: string; // JS处理代码
     processingParams?: string[]; // 处理函数的参数字段列表
+    isUniqueKey?: boolean; // 是否为唯一索引字段
+    isIndexed?: boolean; // 是否为普通索引字段
   }>;
 }
 

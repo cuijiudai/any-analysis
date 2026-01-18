@@ -2,7 +2,7 @@
 export interface DataSession {
   id: string;
   name: string;
-  status: 'unfetched' | 'fetched' | 'analyzed';
+  status: "unfetched" | "fetched" | "analyzed";
   createdAt: string;
   updatedAt: string;
   isShared?: boolean;
@@ -14,11 +14,11 @@ export interface FetchConfig {
   sessionId?: string;
   name?: string; // 配置名称，选填
   apiUrl: string;
-  method?: 'GET' | 'POST' | 'PUT' | 'DELETE' | 'PATCH'; // HTTP 方法
+  method?: "GET" | "POST" | "PUT" | "DELETE" | "PATCH"; // HTTP 方法
   headers: Record<string, string>;
   queryParams?: Array<{ key: string; value: string }>; // 使用数组格式保持顺序
   enablePagination: boolean;
-  paginationType?: 'page' | 'offset'; // 分页方式：页码方式或索引方式
+  paginationType?: "page" | "offset"; // 分页方式：页码方式或索引方式
   pageField?: string; // 分页字段名，如 'page', 'pageNum' 等
   totalField?: string; // 总数字段名，如 'total', 'totalCount' 等，用于显示进度
   pageSize?: number;
@@ -33,7 +33,7 @@ export interface FetchConfig {
 // 冒烟测试相关类型
 export interface SmokeTestRequest {
   apiUrl: string;
-  method?: 'GET' | 'POST' | 'PUT' | 'DELETE' | 'PATCH'; // HTTP 方法
+  method?: "GET" | "POST" | "PUT" | "DELETE" | "PATCH"; // HTTP 方法
   headers: Record<string, string>;
   queryParams?: Array<{ key: string; value: string }>; // 使用数组格式保持顺序
   pageSize?: number;
@@ -124,14 +124,25 @@ export interface AnnotationValidation {
 // 数据分析相关类型
 export interface FilterCondition {
   field: string;
-  operator: 'eq' | 'ne' | 'gt' | 'lt' | 'gte' | 'lte' | 'in' | 'like' | 'between' | 'is_null' | 'is_not_null';
+  operator:
+    | "eq"
+    | "ne"
+    | "gt"
+    | "lt"
+    | "gte"
+    | "lte"
+    | "in"
+    | "like"
+    | "between"
+    | "is_null"
+    | "is_not_null";
   value?: any;
   values?: any[];
 }
 
 export interface SortCondition {
   field: string;
-  direction: 'ASC' | 'DESC';
+  direction: "ASC" | "DESC";
 }
 
 export interface QueryOptions {
@@ -156,7 +167,7 @@ export interface QueryResult {
 
 export interface AggregationResult {
   field: string;
-  aggregation: 'sum' | 'avg' | 'count' | 'min' | 'max';
+  aggregation: "sum" | "avg" | "count" | "min" | "max";
   value: number;
   groupBy?: string;
   groups?: Array<{
@@ -190,10 +201,10 @@ export interface ChartConfig {
   id?: string;
   sessionId: string;
   name?: string;
-  chartType: 'line' | 'bar' | 'pie';
+  chartType: "line" | "bar" | "pie";
   xAxis: string;
   yAxis: string;
-  aggregation?: 'sum' | 'avg' | 'count';
+  aggregation?: "sum" | "avg" | "count";
   filters?: FilterCondition[];
 }
 
@@ -202,4 +213,104 @@ export interface Pagination {
   page: number;
   pageSize: number;
   total: number;
+}
+
+// ==================== 工具管理相关类型 ====================
+
+// 参数类型枚举
+export type ParameterType = "string" | "number" | "boolean" | "date" | "array";
+
+// 筛选操作符枚举
+export type ToolFilterOperator =
+  | "eq"
+  | "ne"
+  | "gt"
+  | "lt"
+  | "gte"
+  | "lte"
+  | "in"
+  | "like"
+  | "like_prefix"
+  | "like_suffix"
+  | "like_contains"
+  | "between"
+  | "is_null"
+  | "is_not_null";
+
+// 调用状态枚举
+export type InvocationStatus = "success" | "failed";
+
+// 工具参数
+export interface ToolParameter {
+  id: string;
+  toolId: string;
+  name: string;
+  type: ParameterType;
+  mappedField: string;
+  operator: ToolFilterOperator;
+  isRequired: boolean;
+  defaultValue: string | null;
+  description: string | null;
+  displayOrder: number;
+  fuzzySearchEnabled: boolean;
+}
+
+// 工具
+export interface Tool {
+  id: string;
+  sessionId: string;
+  name: string;
+  description: string | null;
+  endpointPath: string;
+  isEnabled: boolean;
+  createdAt: string;
+  updatedAt: string;
+  parameters: ToolParameter[];
+  lastInvokedAt?: string | null;
+  invocationCount?: number;
+}
+
+// 工具调用记录
+export interface ToolInvocation {
+  id: string;
+  toolId: string;
+  status: InvocationStatus;
+  inputParams: Record<string, any>;
+  resultCount: number | null;
+  errorMessage: string | null;
+  executionTimeMs: number | null;
+  invokedAt: string;
+}
+
+// 测试工具结果
+export interface TestToolResult {
+  success: boolean;
+  filterConditions: Array<{
+    field: string;
+    operator: string;
+    value: any;
+  }>;
+  resultCount: number;
+  sampleData: any[];
+  error?: string;
+}
+
+// 调用工具结果
+export interface InvokeToolResult {
+  success: boolean;
+  data: any[];
+  total: number;
+  page: number;
+  pageSize: number;
+  executionTimeMs: number;
+  error?: string;
+}
+
+// 分页结果
+export interface PaginatedResult<T> {
+  data: T[];
+  total: number;
+  page: number;
+  pageSize: number;
+  totalPages: number;
 }

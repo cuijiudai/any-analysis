@@ -49,14 +49,14 @@ export const FieldList: React.FC<FieldListProps> = ({
   // 初始化字段类型状态
   useEffect(() => {
     const initialTypes: Record<string, string> = {};
-    fields.forEach(field => {
+    fields.forEach((field) => {
       initialTypes[field.name] = field.annotation?.fieldType || field.type;
     });
     setFieldTypes(initialTypes);
   }, [fields]);
 
   // 支持的数据类型选项
-  const dataTypeOptions = Object.values(FieldType).map(type => ({
+  const dataTypeOptions = Object.values(FieldType).map((type) => ({
     value: type,
     label: FIELD_TYPE_LABELS[type],
     color: FIELD_TYPE_COLORS[type],
@@ -68,7 +68,7 @@ export const FieldList: React.FC<FieldListProps> = ({
 
   const handleFieldTypeChange = (fieldName: string, newType: string) => {
     // 更新本地状态
-    setFieldTypes(prev => ({
+    setFieldTypes((prev) => ({
       ...prev,
       [fieldName]: newType,
     }));
@@ -79,7 +79,7 @@ export const FieldList: React.FC<FieldListProps> = ({
   const formatSampleValues = (values: any[]): string => {
     if (!values || values.length === 0) return "无样本数据";
 
-    const displayValues = values.slice(0, 3).map(value => {
+    const displayValues = values.slice(0, 3).map((value) => {
       if (value === null || value === undefined) return "null";
       if (typeof value === "string" && value.length > 20) {
         return `${value.substring(0, 20)}...`;
@@ -142,7 +142,7 @@ export const FieldList: React.FC<FieldListProps> = ({
                 <InputNumber
                   min={1}
                   size="small"
-                  style={{ width: '55px' }}
+                  style={{ width: "55px" }}
                   controls={false}
                   title="显示顺序"
                   onFocus={(e) => {
@@ -155,34 +155,49 @@ export const FieldList: React.FC<FieldListProps> = ({
                       const formValues = form.getFieldsValue();
                       const newOrder = formValues[`${field.name}_displayOrder`];
                       const originalValue = e.target.dataset.originalValue;
-                      const currentOrder = originalValue ? parseInt(originalValue) : (field.annotation?.displayOrder ?? index + 1);
-                      
+                      const currentOrder = originalValue
+                        ? parseInt(originalValue)
+                        : field.annotation?.displayOrder ?? index + 1;
+
                       if (!newOrder || isNaN(newOrder)) return;
-                      
+
                       // 如果顺序没有变化，不做处理
                       if (newOrder === currentOrder) return;
-                      
+
                       // 调整其他字段的 displayOrder
                       fields.forEach((f) => {
                         if (f.name === field.name) return; // 跳过当前字段
-                        
-                        const fieldOrder = formValues[`${f.name}_displayOrder`] ?? 0;
-                        
+
+                        const fieldOrder =
+                          formValues[`${f.name}_displayOrder`] ?? 0;
+
                         if (newOrder < currentOrder) {
                           // 向前移动（例如 9 -> 6）
                           // 原来在 [6, 9) 之间的字段都要 +1
-                          if (fieldOrder >= newOrder && fieldOrder < currentOrder) {
-                            form.setFieldValue(`${f.name}_displayOrder`, fieldOrder + 1);
+                          if (
+                            fieldOrder >= newOrder &&
+                            fieldOrder < currentOrder
+                          ) {
+                            form.setFieldValue(
+                              `${f.name}_displayOrder`,
+                              fieldOrder + 1
+                            );
                           }
                         } else {
                           // 向后移动（例如 6 -> 9）
                           // 原来在 (6, 9] 之间的字段都要 -1
-                          if (fieldOrder > currentOrder && fieldOrder <= newOrder) {
-                            form.setFieldValue(`${f.name}_displayOrder`, fieldOrder - 1);
+                          if (
+                            fieldOrder > currentOrder &&
+                            fieldOrder <= newOrder
+                          ) {
+                            form.setFieldValue(
+                              `${f.name}_displayOrder`,
+                              fieldOrder - 1
+                            );
                           }
                         }
                       });
-                      
+
                       // 触发排序
                       onSortFields?.();
                     }, 0);
@@ -222,6 +237,9 @@ export const FieldList: React.FC<FieldListProps> = ({
                 title={
                   <div>
                     <div>
+                      <strong>入库字段名:</strong> {field.name}
+                    </div>
+                    <div>
                       <strong>样本数据:</strong>{" "}
                       {formatSampleValues(field.sampleValues)}
                     </div>
@@ -230,14 +248,14 @@ export const FieldList: React.FC<FieldListProps> = ({
                 placement="topLeft"
               >
                 <Text strong style={{ fontSize: 16, cursor: "help" }}>
-                  {field.name}
+                  {field.annotation?.fieldName || field.name}
                 </Text>
               </Tooltip>
 
               <div style={{ marginLeft: 12 }}>
                 <Dropdown
                   menu={{
-                    items: dataTypeOptions.map(option => ({
+                    items: dataTypeOptions.map((option) => ({
                       key: option.value,
                       label: (
                         <Tag color={option.color} style={{ margin: 0 }}>
@@ -245,18 +263,21 @@ export const FieldList: React.FC<FieldListProps> = ({
                         </Tag>
                       ),
                     })),
-                    onClick: ({ key }) => handleFieldTypeChange(field.name, key),
+                    onClick: ({ key }) =>
+                      handleFieldTypeChange(field.name, key),
                   }}
-                  trigger={['click']}
+                  trigger={["click"]}
                 >
                   <Button size="small" style={{ minWidth: 100 }}>
-                    <Tag 
-                      color={getFieldTypeColor(fieldTypes[field.name] || field.type)} 
+                    <Tag
+                      color={getFieldTypeColor(
+                        fieldTypes[field.name] || field.type
+                      )}
                       style={{ margin: 0 }}
                     >
-                      {FIELD_TYPE_LABELS[fieldTypes[field.name] as FieldType] || 
-                       FIELD_TYPE_LABELS[field.type as FieldType] || 
-                       field.type}
+                      {FIELD_TYPE_LABELS[fieldTypes[field.name] as FieldType] ||
+                        FIELD_TYPE_LABELS[field.type as FieldType] ||
+                        field.type}
                     </Tag>
                     <DownOutlined style={{ marginLeft: 4 }} />
                   </Button>
@@ -265,7 +286,14 @@ export const FieldList: React.FC<FieldListProps> = ({
             </div>
 
             {/* 字段标注和描述输入框 */}
-            <div style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: '8px' }}>
+            <div
+              style={{
+                flex: 1,
+                display: "flex",
+                flexDirection: "column",
+                gap: "8px",
+              }}
+            >
               <Form.Item
                 name={`${field.name}_label`}
                 rules={[
@@ -288,7 +316,13 @@ export const FieldList: React.FC<FieldListProps> = ({
             </div>
 
             {/* 状态标识 */}
-            <div style={{ minWidth: "60px", textAlign: "right", paddingTop: "4px" }}>
+            <div
+              style={{
+                minWidth: "60px",
+                textAlign: "right",
+                paddingTop: "4px",
+              }}
+            >
               {field.annotation && (
                 <Tag color="success" icon={<InfoCircleOutlined />}>
                   已标注

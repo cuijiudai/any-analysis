@@ -140,6 +140,11 @@ export class DataFetchExecutorService {
   private async getFieldProcessingConfigs(sessionId: string): Promise<{
     fieldMappings: Record<string, { mappedName: string; enabled: boolean }>;
     processingConfigs: FieldProcessingConfig[];
+    indexConfigs: Array<{
+      fieldName: string;
+      isUniqueKey?: boolean;
+      isIndexed?: boolean;
+    }>;
   }> {
     try {
       // 从 field_annotations 表中加载字段映射和处理配置
@@ -158,14 +163,35 @@ export class DataFetchExecutorService {
         { mappedName: string; enabled: boolean }
       > = {};
       const processingConfigs: FieldProcessingConfig[] = [];
+      const indexConfigs: Array<{
+        fieldName: string;
+        isUniqueKey?: boolean;
+        isIndexed?: boolean;
+      }> = [];
 
       annotations.forEach((annotation: any) => {
         // 构建字段映射
+        const mappedName =
+          annotation.mappedName || annotation.label || annotation.fieldName;
         fieldMappings[annotation.fieldName] = {
-          mappedName:
-            annotation.mappedName || annotation.label || annotation.fieldName,
+          mappedName,
           enabled: annotation.enabled !== undefined ? annotation.enabled : true,
         };
+
+        // 构建索引配置（只处理启用的字段）
+        if (
+          annotation.enabled &&
+          (annotation.isUniqueKey || annotation.isIndexed)
+        ) {
+          indexConfigs.push({
+            fieldName: mappedName,
+            isUniqueKey: annotation.isUniqueKey || false,
+            isIndexed: annotation.isIndexed || false,
+          });
+          this.logger.log(
+            `加载索引配置: ${mappedName}, 唯一索引: ${annotation.isUniqueKey}, 普通索引: ${annotation.isIndexed}`
+          );
+        }
 
         // 构建处理配置（包含有处理代码的字段，无论是否启用）
         // 对于自定义字段，即使没有处理代码也要包含（用于创建空字段）
@@ -174,7 +200,7 @@ export class DataFetchExecutorService {
           annotation.isCustomField
         ) {
           const config: FieldProcessingConfig = {
-            fieldName: annotation.mappedName || annotation.fieldName,
+            fieldName: mappedName,
             processingCode: annotation.processingCode || "",
             processingParams: annotation.processingParams
               ? typeof annotation.processingParams === "string"
@@ -198,18 +224,18 @@ export class DataFetchExecutorService {
         }
 
         this.logger.log(
-          `  - 字段 ${annotation.fieldName}: enabled=${annotation.enabled}, mappedName=${annotation.mappedName || annotation.label || annotation.fieldName}, hasProcessing=${!!annotation.processingCode}, isCustom=${annotation.isCustomField}`
+          `  - 字段 ${annotation.fieldName}: enabled=${annotation.enabled}, mappedName=${mappedName}, hasProcessing=${!!annotation.processingCode}, isCustom=${annotation.isCustomField}`
         );
       });
 
       this.logger.log(
-        `加载字段映射，共 ${Object.keys(fieldMappings).length} 个字段，其中 ${processingConfigs.length} 个有处理配置`
+        `加载字段映射，共 ${Object.keys(fieldMappings).length} 个字段，其中 ${processingConfigs.length} 个有处理配置，${indexConfigs.length} 个有索引配置`
       );
 
-      return { fieldMappings, processingConfigs };
+      return { fieldMappings, processingConfigs, indexConfigs };
     } catch (error) {
       this.logger.warn(`获取字段处理配置失败: ${error.message}`);
-      return { fieldMappings: {}, processingConfigs: [] };
+      return { fieldMappings: {}, processingConfigs: [], indexConfigs: [] };
     }
   }
 
@@ -430,8 +456,10 @@ export class DataFetchExecutorService {
       message: "正在加载字段配置...",
     });
 
-    const { fieldMappings, processingConfigs } =
+    const { fieldMappings, processingConfigs, indexConfigs } =
       await this.getFieldProcessingConfigs(sessionId);
+
+    this.logger.log(`索引配置: ${indexConfigs.length} 个字段需要创建索引`);
 
     // 第二步：分析数据结构
     this.progressMonitorService.updateProgress(sessionId, {
@@ -502,8 +530,10 @@ export class DataFetchExecutorService {
       message: "正在创建数据表...",
     });
 
-    const tableResult =
-      await this.dynamicTableService.createTableFromSchema(schemaAnalysis);
+    const tableResult = await this.dynamicTableService.createTableFromSchema(
+      schemaAnalysis,
+      indexConfigs
+    );
     if (!tableResult.created) {
       throw new Error(`创建数据表失败: ${tableResult.error}`);
     }

@@ -13,6 +13,12 @@ export interface TableCreationResult {
   error?: string;
 }
 
+export interface IndexConfig {
+  fieldName: string;
+  isUniqueKey?: boolean;
+  isIndexed?: boolean;
+}
+
 export interface TableInfo {
   tableName: string;
   exists: boolean;
@@ -36,7 +42,8 @@ export class DynamicTableService {
    * 根据结构分析结果创建动态表
    */
   async createTableFromSchema(
-    schemaResult: SchemaAnalysisResult
+    schemaResult: SchemaAnalysisResult,
+    indexConfigs?: IndexConfig[]
   ): Promise<TableCreationResult> {
     const queryRunner = this.dataSource.createQueryRunner();
 
@@ -62,7 +69,7 @@ export class DynamicTableService {
       await queryRunner.query(createTableSQL);
 
       // 创建索引
-      await this.createIndexes(queryRunner, schemaResult);
+      await this.createIndexes(queryRunner, schemaResult, indexConfigs);
 
       await queryRunner.commitTransaction();
 
@@ -278,26 +285,63 @@ export class DynamicTableService {
    */
   private async createIndexes(
     queryRunner: QueryRunner,
-    schemaResult: SchemaAnalysisResult
+    schemaResult: SchemaAnalysisResult,
+    indexConfigs?: IndexConfig[]
   ): Promise<void> {
     const { tableName, fields } = schemaResult;
 
-    // 为常见的查询字段创建索引
-    const indexableFields = fields.filter(
-      (field) =>
-        ["integer", "date", "email"].includes(field.type) && !field.nullable
-    );
+    // 如果有索引配置，优先使用配置创建索引
+    if (indexConfigs && indexConfigs.length > 0) {
+      for (const config of indexConfigs) {
+        // 检查字段是否存在于表中
+        const fieldExists = fields.some((f) => f.name === config.fieldName);
+        if (!fieldExists) {
+          this.logger.warn(
+            `字段 ${config.fieldName} 不存在于表 ${tableName} 中，跳过索引创建`
+          );
+          continue;
+        }
 
-    for (const field of indexableFields.slice(0, 5)) {
-      // 最多创建5个索引
-      try {
-        const indexName = `idx_${tableName}_${field.name}`;
-        await queryRunner.query(`
-          CREATE INDEX \`${indexName}\` ON \`${tableName}\` (\`${field.name}\`)
-        `);
-        this.logger.debug(`创建索引 ${indexName}`);
-      } catch (error) {
-        this.logger.warn(`创建索引失败: ${error.message}`);
+        try {
+          if (config.isUniqueKey) {
+            // 创建唯一索引
+            const indexName = `uk_${tableName}_${config.fieldName}`;
+            await queryRunner.query(`
+              CREATE UNIQUE INDEX \`${indexName}\` ON \`${tableName}\` (\`${config.fieldName}\`)
+            `);
+            this.logger.log(`创建唯一索引 ${indexName}`);
+          } else if (config.isIndexed) {
+            // 创建普通索引
+            const indexName = `idx_${tableName}_${config.fieldName}`;
+            await queryRunner.query(`
+              CREATE INDEX \`${indexName}\` ON \`${tableName}\` (\`${config.fieldName}\`)
+            `);
+            this.logger.log(`创建普通索引 ${indexName}`);
+          }
+        } catch (error) {
+          this.logger.warn(
+            `创建字段 ${config.fieldName} 的索引失败: ${error.message}`
+          );
+        }
+      }
+    } else {
+      // 没有索引配置时，使用默认逻辑：为常见的查询字段创建索引
+      const indexableFields = fields.filter(
+        (field) =>
+          ["integer", "date", "email"].includes(field.type) && !field.nullable
+      );
+
+      for (const field of indexableFields.slice(0, 5)) {
+        // 最多创建5个索引
+        try {
+          const indexName = `idx_${tableName}_${field.name}`;
+          await queryRunner.query(`
+            CREATE INDEX \`${indexName}\` ON \`${tableName}\` (\`${field.name}\`)
+          `);
+          this.logger.debug(`创建索引 ${indexName}`);
+        } catch (error) {
+          this.logger.warn(`创建索引失败: ${error.message}`);
+        }
       }
     }
 

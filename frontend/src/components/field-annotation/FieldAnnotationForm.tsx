@@ -64,7 +64,7 @@ export const FieldAnnotationForm: React.FC<FieldAnnotationFormProps> = ({
       const response = await api.get(`/field-annotation/fields/${sessionId}`);
       const fieldsData = response.data.fields || [];
 
-      console.log('[FieldAnnotationForm] 加载的字段数据:', fieldsData);
+      console.log("[FieldAnnotationForm] 加载的字段数据:", fieldsData);
 
       setFields(fieldsData);
 
@@ -77,19 +77,23 @@ export const FieldAnnotationForm: React.FC<FieldAnnotationFormProps> = ({
             console.log(`[FieldAnnotationForm] 字段 ${field.name}:`, {
               label: field.annotation.label,
               mappedName: field.annotation.mappedName,
-              description: field.annotation.description
+              description: field.annotation.description,
             });
-            initialValues[`${field.name}_label`] = field.annotation.label || field.suggestedLabel;
-            initialValues[`${field.name}_description`] = field.annotation.description;
-            initialValues[`${field.name}_displayOrder`] = field.annotation.displayOrder || 0;
-            initialValues[`${field.name}_isVisible`] = field.annotation.isVisible !== false;
+            initialValues[`${field.name}_label`] =
+              field.annotation.label || field.suggestedLabel;
+            initialValues[`${field.name}_description`] =
+              field.annotation.description;
+            initialValues[`${field.name}_displayOrder`] =
+              field.annotation.displayOrder || 0;
+            initialValues[`${field.name}_isVisible`] =
+              field.annotation.isVisible !== false;
           } else {
             initialValues[`${field.name}_label`] = field.suggestedLabel;
           }
         }
       );
 
-      console.log('[FieldAnnotationForm] 初始化表单值:', initialValues);
+      console.log("[FieldAnnotationForm] 初始化表单值:", initialValues);
       form.setFieldsValue(initialValues);
     } catch (error) {
       console.error("加载字段信息失败:", error);
@@ -113,21 +117,26 @@ export const FieldAnnotationForm: React.FC<FieldAnnotationFormProps> = ({
       const values = await form.validateFields();
       setSaving(true);
 
-      // 构建标注数据
-      const annotations: FieldAnnotation[] = fields.map(field => {
+      // 构建标注数据，包含字段类型
+      const annotations: FieldAnnotation[] = fields.map((field) => {
         const label = values[`${field.name}_label`] || field.suggestedLabel;
+        // 获取字段类型：优先使用 annotation 中的类型，其次使用 field.type
+        const fieldType = field.annotation?.fieldType || field.type;
+        // 原始字段名：优先使用 annotation 中保存的原始字段名
+        const originalFieldName = field.annotation?.fieldName || field.name;
         return {
-          fieldName: field.name,
+          fieldName: originalFieldName, // 原始字段名（API返回的字段名）
           label: label,
-          mappedName: field.name, // 映射名称是原始字段名（数据库列名）
+          mappedName: field.name, // 入库字段名（数据库列名）
           description: values[`${field.name}_description`] || undefined,
           displayOrder: values[`${field.name}_displayOrder`] || 0,
           isVisible: values[`${field.name}_isVisible`] !== false,
           enabled: true, // 默认启用
+          fieldType: fieldType, // 包含字段类型
         };
       });
 
-      console.log('[FieldAnnotationForm] 保存标注:', annotations);
+      console.log("[FieldAnnotationForm] 保存标注:", annotations);
 
       // 批量保存标注
       await api.post(`/field-annotation/batch-save`, {
@@ -195,8 +204,8 @@ export const FieldAnnotationForm: React.FC<FieldAnnotationFormProps> = ({
       });
 
       // 更新本地字段信息
-      setFields(prevFields =>
-        prevFields.map(field =>
+      setFields((prevFields) =>
+        prevFields.map((field) =>
           field.name === fieldName ? { ...field, type: newType } : field
         )
       );
@@ -210,20 +219,20 @@ export const FieldAnnotationForm: React.FC<FieldAnnotationFormProps> = ({
 
   const handleSortFields = () => {
     const values = form.getFieldsValue();
-    
+
     // 排序逻辑：
     // 1. 先按 isVisible 排序，可见的（true）排在前面
     // 2. 再按 displayOrder 排序，数字越小越靠前
-    setFields(prevFields => {
+    setFields((prevFields) => {
       const sortedFields = [...prevFields].sort((a, b) => {
         const visibleA = values[`${a.name}_isVisible`] !== false;
         const visibleB = values[`${b.name}_isVisible`] !== false;
-        
+
         // 先按可见性排序
         if (visibleA !== visibleB) {
           return visibleB ? 1 : -1; // true 排在前面
         }
-        
+
         // 可见性相同，按 displayOrder 排序
         const orderA = values[`${a.name}_displayOrder`] || 0;
         const orderB = values[`${b.name}_displayOrder`] || 0;

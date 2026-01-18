@@ -1,5 +1,5 @@
-import React, { useState, useEffect } from 'react';
-import { useParams, useNavigate } from 'react-router-dom';
+import React, { useState, useEffect } from "react";
+import { useParams, useNavigate } from "react-router-dom";
 import {
   Layout,
   Card,
@@ -14,17 +14,17 @@ import {
   Alert,
   Tag,
   Descriptions,
-} from 'antd';
+} from "antd";
 import {
   ArrowLeftOutlined,
   ReloadOutlined,
   SettingOutlined,
   BarChartOutlined,
   TagsOutlined,
-} from '@ant-design/icons';
-import { DataTable } from '../components/data-analysis/DataTable';
-import api from '../services/api';
-import { DataSession } from '../types';
+} from "@ant-design/icons";
+import { DataTable } from "../components/data-analysis/DataTable";
+import api from "../services/api";
+import { DataSession } from "../types";
 
 const { Content } = Layout;
 const { Title, Text } = Typography;
@@ -63,12 +63,12 @@ const DataViewPage: React.FC = () => {
       if (response.data.success) {
         setSession(response.data.data);
       } else {
-        message.error('加载会话信息失败');
-        navigate('/sessions');
+        message.error("加载会话信息失败");
+        navigate("/sessions");
       }
     } catch (error: any) {
       message.error(`加载会话失败: ${error.message}`);
-      navigate('/sessions');
+      navigate("/sessions");
     }
   };
 
@@ -82,7 +82,7 @@ const DataViewPage: React.FC = () => {
         setDataStats(response.data.data);
       }
     } catch (error: any) {
-      console.error('加载数据统计失败:', error);
+      console.error("加载数据统计失败:", error);
     }
   };
 
@@ -96,7 +96,7 @@ const DataViewPage: React.FC = () => {
         setFetchConfig(response.data.data);
       }
     } catch (error: any) {
-      console.error('加载拉取配置失败:', error);
+      console.error("加载拉取配置失败:", error);
     }
   };
 
@@ -104,11 +104,7 @@ const DataViewPage: React.FC = () => {
   useEffect(() => {
     const loadData = async () => {
       setLoading(true);
-      await Promise.all([
-        loadSession(),
-        loadDataStats(),
-        loadFetchConfig(),
-      ]);
+      await Promise.all([loadSession(), loadDataStats(), loadFetchConfig()]);
       setLoading(false);
     };
 
@@ -117,16 +113,13 @@ const DataViewPage: React.FC = () => {
 
   // 刷新数据
   const handleRefresh = async () => {
-    await Promise.all([
-      loadDataStats(),
-      loadFetchConfig(),
-    ]);
-    message.success('数据已刷新');
+    await Promise.all([loadDataStats(), loadFetchConfig()]);
+    message.success("数据已刷新");
   };
 
   // 返回会话列表
   const handleGoBack = () => {
-    navigate('/sessions');
+    navigate("/sessions");
   };
 
   // 编辑配置
@@ -147,12 +140,12 @@ const DataViewPage: React.FC = () => {
   // 获取状态标签
   const getStatusTag = (status: string) => {
     const statusMap: Record<string, { color: string; text: string }> = {
-      'unfetched': { color: 'blue', text: '未拉取' },
-      'fetched': { color: 'processing', text: '已拉取' },
-      'analyzed': { color: 'success', text: '已分析' },
+      unfetched: { color: "blue", text: "未拉取" },
+      fetched: { color: "processing", text: "已拉取" },
+      analyzed: { color: "success", text: "已分析" },
     };
 
-    const config = statusMap[status] || { color: 'default', text: status };
+    const config = statusMap[status] || { color: "default", text: status };
     return <Tag color={config.color}>{config.text}</Tag>;
   };
 
@@ -160,10 +153,10 @@ const DataViewPage: React.FC = () => {
     return (
       <Content
         style={{
-          padding: '24px',
-          display: 'flex',
-          justifyContent: 'center',
-          alignItems: 'center',
+          padding: "24px",
+          display: "flex",
+          justifyContent: "center",
+          alignItems: "center",
         }}
       >
         <Spin size="large" />
@@ -173,9 +166,9 @@ const DataViewPage: React.FC = () => {
 
   if (!session) {
     return (
-      <Content style={{ padding: '24px' }}>
+      <Content style={{ padding: "24px" }}>
         <Card>
-          <div style={{ textAlign: 'center', padding: '40px' }}>
+          <div style={{ textAlign: "center", padding: "40px" }}>
             <Text type="secondary">会话不存在或已被删除</Text>
             <br />
             <Button
@@ -192,14 +185,14 @@ const DataViewPage: React.FC = () => {
   }
 
   return (
-    <Content style={{ padding: '24px' }}>
+    <Content style={{ padding: "24px" }}>
       {/* 顶部操作栏 */}
       <div
         style={{
           marginBottom: 16,
-          display: 'flex',
-          justifyContent: 'space-between',
-          alignItems: 'center',
+          display: "flex",
+          justifyContent: "space-between",
+          alignItems: "center",
         }}
       >
         <Space>
@@ -212,29 +205,20 @@ const DataViewPage: React.FC = () => {
           {getStatusTag(session.status)}
         </Space>
         <Space>
-          <Button
-            icon={<SettingOutlined />}
-            onClick={handleEditConfig}
-          >
+          <Button icon={<SettingOutlined />} onClick={handleEditConfig}>
             编辑配置
           </Button>
           <Button
             icon={<TagsOutlined />}
             onClick={handleFieldAnnotation}
-            disabled={!['fetched', 'analyzed'].includes(session.status)}
+            disabled={!["fetched", "analyzed"].includes(session.status)}
           >
             字段标注
           </Button>
-          <Button
-            icon={<BarChartOutlined />}
-            onClick={handleEnterWorkflow}
-          >
+          <Button icon={<BarChartOutlined />} onClick={handleEnterWorkflow}>
             完整工作流
           </Button>
-          <Button
-            icon={<ReloadOutlined />}
-            onClick={handleRefresh}
-          >
+          <Button icon={<ReloadOutlined />} onClick={handleRefresh}>
             刷新
           </Button>
         </Space>
@@ -244,7 +228,9 @@ const DataViewPage: React.FC = () => {
       <Card title="会话信息" style={{ marginBottom: 16 }}>
         <Descriptions column={2}>
           <Descriptions.Item label="会话名称">{session.name}</Descriptions.Item>
-          <Descriptions.Item label="状态">{getStatusTag(session.status)}</Descriptions.Item>
+          <Descriptions.Item label="状态">
+            {getStatusTag(session.status)}
+          </Descriptions.Item>
           <Descriptions.Item label="创建时间">
             {new Date(session.createdAt).toLocaleString()}
           </Descriptions.Item>
@@ -258,18 +244,25 @@ const DataViewPage: React.FC = () => {
       {fetchConfig && (
         <Card title="拉取配置" style={{ marginBottom: 16 }}>
           <Descriptions column={2}>
-            <Descriptions.Item label="API地址">{fetchConfig.url}</Descriptions.Item>
-            <Descriptions.Item label="请求方法">{fetchConfig.method}</Descriptions.Item>
+            <Descriptions.Item label="API地址">
+              {fetchConfig.url}
+            </Descriptions.Item>
+            <Descriptions.Item label="请求方法">
+              {fetchConfig.method}
+            </Descriptions.Item>
             {fetchConfig.totalPages && (
-              <Descriptions.Item label="总页数">{fetchConfig.totalPages}</Descriptions.Item>
-            )}
-            {fetchConfig.headers && Object.keys(fetchConfig.headers).length > 0 && (
-              <Descriptions.Item label="请求头" span={2}>
-                <pre style={{ fontSize: '12px', margin: 0 }}>
-                  {JSON.stringify(fetchConfig.headers, null, 2)}
-                </pre>
+              <Descriptions.Item label="总页数">
+                {fetchConfig.totalPages}
               </Descriptions.Item>
             )}
+            {fetchConfig.headers &&
+              Object.keys(fetchConfig.headers).length > 0 && (
+                <Descriptions.Item label="请求头" span={2}>
+                  <pre style={{ fontSize: "12px", margin: 0 }}>
+                    {JSON.stringify(fetchConfig.headers, null, 2)}
+                  </pre>
+                </Descriptions.Item>
+              )}
           </Descriptions>
         </Card>
       )}
@@ -279,29 +272,26 @@ const DataViewPage: React.FC = () => {
         <Card title="数据统计" style={{ marginBottom: 16 }}>
           <Row gutter={16}>
             <Col span={6}>
-              <Statistic 
-                title="总记录数" 
-                value={dataStats.totalRecords} 
+              <Statistic
+                title="总记录数"
+                value={dataStats.totalRecords}
                 suffix="条"
               />
             </Col>
             <Col span={6}>
-              <Statistic 
-                title="字段数" 
-                value={dataStats.totalFields} 
+              <Statistic
+                title="字段数"
+                value={dataStats.totalFields}
                 suffix="个"
               />
             </Col>
             <Col span={6}>
-              <Statistic 
-                title="数据大小" 
-                value={dataStats.tableSize} 
-              />
+              <Statistic title="数据大小" value={dataStats.tableSize} />
             </Col>
             <Col span={6}>
-              <Statistic 
-                title="最后更新" 
-                value={new Date(dataStats.lastUpdated).toLocaleString()} 
+              <Statistic
+                title="最后更新"
+                value={new Date(dataStats.lastUpdated).toLocaleString()}
               />
             </Col>
           </Row>
@@ -316,7 +306,7 @@ const DataViewPage: React.FC = () => {
       )}
 
       {/* 数据表格 */}
-      {['fetched', 'analyzed'].includes(session.status) && sessionId ? (
+      {["fetched", "analyzed"].includes(session.status) && sessionId ? (
         <Card title="历史拉取数据">
           <DataTable
             sessionId={sessionId}
@@ -328,14 +318,14 @@ const DataViewPage: React.FC = () => {
         </Card>
       ) : (
         <Card title="数据预览">
-          <div style={{ textAlign: 'center', padding: '40px' }}>
+          <div style={{ textAlign: "center", padding: "40px" }}>
             <Text type="secondary">
-              {session.status === 'unfetched' && '请先拉取数据'}
-              {session.status === 'fetched' && '数据已就绪，可以开始分析'}
-              {session.status === 'analyzed' && '数据分析已完成'}
+              {session.status === "unfetched" && "请先拉取数据"}
+              {session.status === "fetched" && "数据已就绪，可以开始分析"}
+              {session.status === "analyzed" && "数据分析已完成"}
             </Text>
             <br />
-            {session.status === 'unfetched' && (
+            {session.status === "unfetched" && (
               <Button
                 type="primary"
                 onClick={handleEditConfig}

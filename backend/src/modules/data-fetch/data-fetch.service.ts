@@ -449,8 +449,8 @@ export class DataFetchService {
       for (const annotation of fieldAnnotations) {
         await this.dataSource.query(
           `INSERT INTO field_annotations 
-           (id, session_id, field_name, field_type, label, description, display_order, is_visible, mapped_name, enabled, is_custom_field, processing_code, processing_params, created_at)
-           VALUES (UUID(), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NOW())`,
+           (id, session_id, field_name, field_type, label, description, display_order, is_visible, mapped_name, enabled, is_custom_field, processing_code, processing_params, is_unique_key, is_indexed, created_at)
+           VALUES (UUID(), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NOW())`,
           [
             sessionId,
             annotation.fieldName,
@@ -466,6 +466,8 @@ export class DataFetchService {
             annotation.processingParams
               ? JSON.stringify(annotation.processingParams)
               : null,
+            annotation.isUniqueKey ? 1 : 0,
+            annotation.isIndexed ? 1 : 0,
           ]
         );
       }
