@@ -2,6 +2,7 @@ import { Test, TestingModule } from '@nestjs/testing';
 import { getRepositoryToken } from '@nestjs/typeorm';
 import { DataSource } from 'typeorm';
 import { DataFetchService } from './data-fetch.service';
+import { DataSessionService } from '../data-session/data-session.service';
 import { HttpClientService } from '../../common/http-client';
 import { CurlParserService } from '../../common/utils';
 import { FetchConfig } from '../../entities/fetch-config.entity';
@@ -64,6 +65,12 @@ describe('DataFetchService', () => {
         {
           provide: DataSource,
           useValue: mockDataSource,
+        },
+        {
+          provide: DataSessionService,
+          useValue: {
+            calculateAndUpdateStatus: jest.fn(),
+          },
         },
       ],
     }).compile();

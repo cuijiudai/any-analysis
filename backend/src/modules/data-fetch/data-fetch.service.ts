@@ -27,6 +27,7 @@ import {
   TestProcessingCodeDto,
 } from "./dto";
 import { DataFetchExecutorService } from "./data-fetch-executor.service";
+import { DataSessionService } from "../data-session/data-session.service";
 
 export interface SmokeTestResponse {
   success: boolean;
@@ -73,7 +74,8 @@ export class DataFetchService {
     private readonly dataTableSchemaRepository: Repository<DataTableSchema>,
     private readonly dataSource: DataSource,
     @Inject(forwardRef(() => DataFetchExecutorService))
-    private readonly dataFetchExecutorService: DataFetchExecutorService
+    private readonly dataFetchExecutorService: DataFetchExecutorService,
+    private readonly dataSessionService: DataSessionService
   ) {}
 
   /**
@@ -175,13 +177,15 @@ export class DataFetchService {
         headers,
         params: requestParams,
         data: requestData,
-        timeout: 30000, // 30秒超时
+        timeout: 0,
         retries: 2, // 冒烟测试重试2次
       });
 
       const responseTime = Date.now() - startTime;
 
-      // 处理响应数据
+      // 处理响应数据（冒烟测试只保留少量样本，默认最多 5 条）
+      const sampleLimit =
+        pageSize && pageSize > 0 ? Math.min(pageSize, 10) : 5;
       let sampleData: any[] = [];
       const responseData = response.data;
 
@@ -193,9 +197,7 @@ export class DataFetchService {
             smokeTestDto.dataPath
           );
           if (Array.isArray(extractedData)) {
-            sampleData = pageSize
-              ? extractedData.slice(0, pageSize)
-              : extractedData;
+            sampleData = extractedData.slice(0, sampleLimit);
           } else {
             sampleData = [extractedData];
           }
@@ -203,13 +205,13 @@ export class DataFetchService {
           this.logger.warn(`数据路径提取失败: ${error.message}，使用默认逻辑`);
           sampleData = this.extractDataWithDefaultLogic(
             responseData,
-            pageSize || 0
+            sampleLimit
           );
         }
       } else {
         sampleData = this.extractDataWithDefaultLogic(
           responseData,
-          pageSize || 0
+          sampleLimit
         );
       }
 
@@ -586,14 +588,18 @@ export class DataFetchService {
     totalRecords?: number;
     pagesProcessed?: number;
   }> {
-    const { sessionId } = executeFetchDto;
+    const { sessionId, rebuildTable } = executeFetchDto;
 
-    this.logger.log(`开始执行正式数据拉取，会话ID: ${sessionId}`);
+    this.logger.log(
+      `开始执行正式数据拉取，会话ID: ${sessionId}${rebuildTable ? "，将清空并重建表结构" : ""}`
+    );
 
     try {
       // 使用 DataFetchExecutorService 执行拉取
-      const result =
-        await this.dataFetchExecutorService.executeFetch(sessionId);
+      const result = await this.dataFetchExecutorService.executeFetch(
+        sessionId,
+        { rebuildTable: rebuildTable === true }
+      );
 
       return {
         success: result.success,
@@ -716,6 +722,57 @@ export class DataFetchService {
     } catch (error) {
       this.logger.error(`查询数据失败: ${error.message}`);
       throw new BadRequestException("查询数据失败");
+    }
+  }
+
+  /**
+   * 清空会话动态表中的入库数据，保留表结构和字段配置
+   */
+  async clearFetchedData(sessionId: string): Promise<{
+    clearedRecords: number;
+    tableName: string;
+  }> {
+    const session = await this.dataSessionRepository.findOne({
+      where: { id: sessionId },
+    });
+    if (!session) {
+      throw new NotFoundException(`会话 ${sessionId} 不存在`);
+    }
+
+    const tableSchemas = await this.dataTableSchemaRepository.find({
+      where: { sessionId },
+    });
+    if (tableSchemas.length === 0) {
+      throw new NotFoundException(`会话 ${sessionId} 的数据表不存在`);
+    }
+
+    let clearedRecords = 0;
+    for (const tableSchema of tableSchemas) {
+      this.assertSafeTableName(tableSchema.tableName);
+      const countResult = await this.dataSource.query(
+        `SELECT COUNT(*) as count FROM \`${tableSchema.tableName}\``
+      );
+      const count = Number(countResult[0]?.count ?? 0);
+      clearedRecords += Number.isFinite(count) ? count : 0;
+      await this.dataSource.query(
+        `TRUNCATE TABLE \`${tableSchema.tableName}\``
+      );
+    }
+
+    await this.dataSessionService.calculateAndUpdateStatus(sessionId);
+    this.logger.log(
+      `已清空会话 ${sessionId} 的入库数据，共 ${clearedRecords} 条`
+    );
+
+    return {
+      clearedRecords,
+      tableName: tableSchemas[0].tableName,
+    };
+  }
+
+  private assertSafeTableName(tableName: string): void {
+    if (!/^[A-Za-z0-9_]+$/.test(tableName)) {
+      throw new BadRequestException("数据表名无效");
     }
   }
 

@@ -35,6 +35,7 @@ interface FetchStatus {
   progress?: number;
   totalPages?: number;
   completedPages?: number;
+  pagesProcessed?: number;
   totalRecords?: number;
   error?: string;
 }
@@ -78,6 +79,8 @@ const WorkflowPage: React.FC = () => {
         isCustomField?: boolean; // 是否为用户手动添加的字段
         processingCode?: string; // JS处理代码
         processingParams?: string[]; // 处理函数的参数字段列表
+        isUniqueKey?: boolean; // 是否为去重字段
+        isIndexed?: boolean; // 是否建普通索引
       }
     >
   >({});
@@ -213,6 +216,8 @@ const WorkflowPage: React.FC = () => {
                     ? JSON.parse(field.annotation.processingParams)
                     : field.annotation.processingParams
                   : [],
+                isUniqueKey: field.annotation.isUniqueKey || false,
+                isIndexed: field.annotation.isIndexed || false,
               };
               console.log(
                 "[WorkflowPage] 映射结果:",
@@ -356,7 +361,10 @@ const WorkflowPage: React.FC = () => {
   };
 
   // 开始数据拉取
-  const handleStartFetch = async (config: FetchConfig) => {
+  const handleStartFetch = async (
+    config: FetchConfig,
+    options?: { rebuildTable?: boolean }
+  ) => {
     try {
       setFetchLoading(true);
 
@@ -382,8 +390,23 @@ const WorkflowPage: React.FC = () => {
                 !!(mapping.processingCode && mapping.processingCode.trim()),
               processingCode: mapping.processingCode || "",
               processingParams: mapping.processingParams || [],
+              isUniqueKey: mapping.isUniqueKey || false,
+              isIndexed: mapping.isIndexed || false,
             }))
         : [];
+
+      const dedupeFields = fieldAnnotations
+        .filter((item) => item.isUniqueKey)
+        .map((item) => item.mappedName || item.fieldName);
+      if (dedupeFields.length === 0) {
+        message.warning(
+          "未开启去重字段，重复拉取会追加重复数据。建议开启如 REPORT_DATE + SECURITY_CODE"
+        );
+      } else {
+        message.info(
+          `将按去重字段跳过重复入库: ${dedupeFields.join(", ")}（联合键已存在则不入库）`
+        );
+      }
 
       // 保存配置（包含 fieldAnnotations）
       const configResponse = await api.post("/data-fetch/configure", {
@@ -399,20 +422,37 @@ const WorkflowPage: React.FC = () => {
       // 字段标注已经在配置保存时一起处理了
       console.log("[WorkflowPage] 字段标注已随配置一起保存");
 
-      // 开始拉取
+      // 开始拉取（后端同步执行至完成）
+      setSmokeTestResult(null);
+      setFetchStatus({ status: "running", progress: 0 });
+
       const executeResponse = await api.post("/data-fetch/execute", {
         sessionId,
+        rebuildTable: options?.rebuildTable === true,
       });
 
       if (executeResponse.data.success) {
-        message.success("数据拉取已开始！");
-        setFetchStatus({ status: "running", progress: 0 });
+        const totalRecords =
+          executeResponse.data.data?.totalRecords ??
+          executeResponse.data.totalRecords ??
+          0;
+        const pagesProcessed =
+          executeResponse.data.data?.pagesProcessed ??
+          executeResponse.data.pagesProcessed;
 
-        // 开始监控进度
-        const interval = setInterval(async () => {
-          await loadFetchStatus();
-        }, 2000);
-        setProgressInterval(interval);
+        setSmokeTestResult(null);
+        setFetchStatus({
+          status: "completed",
+          totalRecords,
+          pagesProcessed,
+          progress: 100,
+        });
+        message.success(
+          `数据拉取完成，共入库 ${totalRecords} 条记录`
+        );
+
+        // 刷新状态与统计，确保数据预览切到库内数据
+        await Promise.all([loadFetchStatus(), loadDataStats()]);
       } else {
         throw new Error(executeResponse.data.message || "开始拉取失败");
       }
@@ -560,6 +600,8 @@ const WorkflowPage: React.FC = () => {
                       isCustomField: mapping.isCustomField || false,
                       processingCode: mapping.processingCode || "",
                       processingParams: mapping.processingParams || [],
+                      isUniqueKey: mapping.isUniqueKey || false,
+                      isIndexed: mapping.isIndexed || false,
                     }))
                 : [];
 
@@ -592,6 +634,12 @@ const WorkflowPage: React.FC = () => {
           smokeTestResult={smokeTestResult}
           onEnterDataAnalysis={() => handleStepChange(1)}
           sessionId={sessionId}
+          onDataCleared={() => {
+            setFetchStatus((current) =>
+              current ? { ...current, totalRecords: 0 } : current
+            );
+            void loadDataStats();
+          }}
           onFieldMappingsChange={setFieldMappings}
         />
       )}

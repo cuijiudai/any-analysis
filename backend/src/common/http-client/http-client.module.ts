@@ -5,7 +5,7 @@ import { HttpClientService } from './http-client.service';
 @Module({
   imports: [
     HttpModule.register({
-      timeout: 30000,
+      timeout: 0,
       maxRedirects: 5,
     }),
   ],

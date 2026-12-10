@@ -69,7 +69,10 @@ export class DataFetchExecutorService {
   /**
    * 执行完整的数据拉取流程
    */
-  async executeFetch(sessionId: string): Promise<FetchExecutionResult> {
+  async executeFetch(
+    sessionId: string,
+    options?: { rebuildTable?: boolean }
+  ): Promise<FetchExecutionResult> {
     const startTime = Date.now();
 
     try {
@@ -99,7 +102,11 @@ export class DataFetchExecutorService {
       }
 
       // 执行拉取流程
-      const result = await this.performFetch(sessionId, fetchConfig);
+      const result = await this.performFetch(
+        sessionId,
+        fetchConfig,
+        options?.rebuildTable === true
+      );
 
       // 更新最终状态
       await this.dataSessionService.updateStatus(
@@ -448,7 +455,8 @@ export class DataFetchExecutorService {
    */
   private async performFetch(
     sessionId: string,
-    config: FetchConfig
+    config: FetchConfig,
+    rebuildTable = false
   ): Promise<Omit<FetchExecutionResult, "success" | "executionTime">> {
     // 第一步：获取字段处理配置
     this.progressMonitorService.updateProgress(sessionId, {
@@ -524,11 +532,20 @@ export class DataFetchExecutorService {
       message: `数据结构分析完成，发现 ${schemaAnalysis.totalFields} 个字段`,
     });
 
-    // 第二步：创建动态表
+    // 第二步：按需清空旧表，再按本次字段配置创建动态表
     this.progressMonitorService.updateProgress(sessionId, {
       status: "creating_table",
-      message: "正在创建数据表...",
+      message: rebuildTable
+        ? "正在清空旧表结构并重建..."
+        : "正在创建数据表...",
     });
+
+    if (rebuildTable) {
+      this.logger.log(
+        `清空并重建数据表: ${schemaAnalysis.tableName}，字段数 ${schemaAnalysis.totalFields}`
+      );
+      await this.dynamicTableService.dropTableIfExists(schemaAnalysis.tableName);
+    }
 
     const tableResult = await this.dynamicTableService.createTableFromSchema(
       schemaAnalysis,
@@ -551,13 +568,28 @@ export class DataFetchExecutorService {
       message: "开始拉取数据...",
     });
 
+    const uniqueKeyFields = indexConfigs
+      .filter((config) => config.isUniqueKey)
+      .map((config) => config.fieldName);
+
+    if (uniqueKeyFields.length > 0) {
+      this.logger.log(
+        `入库去重字段: ${uniqueKeyFields.join(", ")}（联合键已存在则跳过，不重复入库）`
+      );
+    } else {
+      this.logger.warn(
+        "未选择去重字段，本次拉取将直接追加写入（可能导致重复数据）"
+      );
+    }
+
     let totalRecords = processedFirstPageData.length; // 第一页已处理的数据
     let totalPages = 1;
 
     // 先插入第一页处理后的数据
     await this.dynamicTableService.insertDataToTable(
       schemaAnalysis.tableName,
-      processedFirstPageData
+      processedFirstPageData,
+      uniqueKeyFields
     );
 
     if (config.enablePagination) {
@@ -568,7 +600,8 @@ export class DataFetchExecutorService {
         schemaAnalysis.tableName,
         fieldMappings,
         processingConfigs,
-        2 // 从第2页开始
+        2, // 从第2页开始
+        uniqueKeyFields
       );
       totalRecords += result.totalRecords;
       totalPages += result.totalPages;
@@ -592,7 +625,8 @@ export class DataFetchExecutorService {
     tableName: string,
     fieldMappings: Record<string, { mappedName: string; enabled: boolean }>,
     processingConfigs: FieldProcessingConfig[],
-    startPage: number = 1
+    startPage: number = 1,
+    uniqueKeyFields: string[] = []
   ): Promise<{ totalRecords: number; totalPages: number }> {
     const endPage = startPage;
     let totalRecords = 0;
@@ -621,7 +655,8 @@ export class DataFetchExecutorService {
 
       const insertedCount = await this.dynamicTableService.insertDataToTable(
         tableName,
-        processedPageData
+        processedPageData,
+        uniqueKeyFields
       );
       totalRecords += insertedCount;
 
@@ -656,7 +691,8 @@ export class DataFetchExecutorService {
     tableName: string,
     fieldMappings: Record<string, { mappedName: string; enabled: boolean }>,
     processingConfigs: FieldProcessingConfig[],
-    startPage: number = 1
+    startPage: number = 1,
+    uniqueKeyFields: string[] = []
   ): Promise<{ totalRecords: number; totalPages: number }> {
     let currentPage = startPage;
     let totalRecords = 0;
@@ -721,7 +757,8 @@ export class DataFetchExecutorService {
           const insertedCount =
             await this.dynamicTableService.insertDataToTable(
               tableName,
-              processedPageData
+              processedPageData,
+              uniqueKeyFields
             );
           totalRecords += insertedCount;
 

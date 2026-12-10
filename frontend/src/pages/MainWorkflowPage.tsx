@@ -105,7 +105,10 @@ const MainWorkflowPage: React.FC = () => {
     }
   };
 
-  const handleStartFetch = async (config: FetchConfig) => {
+  const handleStartFetch = async (
+    config: FetchConfig,
+    options?: { rebuildTable?: boolean }
+  ) => {
     try {
       setLoading(true);
 
@@ -149,18 +152,30 @@ const MainWorkflowPage: React.FC = () => {
         progress: 0,
       });
 
-      // 开始拉取
+      // 开始拉取（后端同步执行至完成）
+      setSmokeTestResult(null);
       const executeResponse = await api.post("/data-fetch/execute", {
         sessionId: targetSessionId,
+        rebuildTable: options?.rebuildTable === true,
       });
 
       if (executeResponse.data.success) {
-        message.success("数据拉取成功！");
+        const totalRecords =
+          executeResponse.data.data?.totalRecords ??
+          executeResponse.data.totalRecords ??
+          0;
+        const pagesProcessed =
+          executeResponse.data.data?.pagesProcessed ??
+          executeResponse.data.pagesProcessed;
+
+        setSmokeTestResult(null);
+        message.success(`数据拉取完成，共入库 ${totalRecords} 条记录`);
         setCurrentStep(2); // 进入数据展示步骤
         setFetchStatus({
           status: "completed",
-          totalRecords: executeResponse.data.totalRecords,
-          pagesProcessed: executeResponse.data.pagesProcessed,
+          totalRecords,
+          pagesProcessed,
+          progress: 100,
         });
 
         // 加载拉取的数据

@@ -2,6 +2,7 @@ import {
   Controller,
   Post,
   Get,
+  Delete,
   Body,
   Query,
   Param,
@@ -211,6 +212,20 @@ export class DataFetchController {
     return {
       success: true,
       data: result,
+    };
+  }
+
+  /**
+   * 清空已入库数据，保留表结构
+   */
+  @Delete("data/:sessionId")
+  async clearFetchedData(@Param("sessionId") sessionId: string) {
+    const result = await this.dataFetchService.clearFetchedData(sessionId);
+
+    return {
+      success: true,
+      data: result,
+      message: `已清空 ${result.clearedRecords} 条记录`,
     };
   }
 

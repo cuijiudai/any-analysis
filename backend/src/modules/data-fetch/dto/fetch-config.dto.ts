@@ -119,4 +119,9 @@ export class ExecuteFetchDto {
   @IsString()
   @IsNotEmpty()
   sessionId: string;
+
+  /** 为 true 时先删除已有动态表，再按最新字段配置重建后拉取 */
+  @IsOptional()
+  @IsBoolean()
+  rebuildTable?: boolean;
 }

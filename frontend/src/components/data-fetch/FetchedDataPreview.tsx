@@ -24,6 +24,7 @@ import {
   SearchOutlined,
   ReloadOutlined,
   DownloadOutlined,
+  DeleteOutlined,
   FilterOutlined,
   EyeOutlined,
   ColumnHeightOutlined,
@@ -39,6 +40,16 @@ interface FetchedDataPreviewProps {
   sessionId: string;
   visible?: boolean;
   height?: number;
+  onDataCleared?: () => void;
+}
+
+interface ClearDataResponse {
+  success: boolean;
+  message?: string;
+  data?: {
+    clearedRecords: number;
+    tableName: string;
+  };
 }
 
 interface DataRecord {
@@ -79,6 +90,7 @@ const FetchedDataPreview: React.FC<FetchedDataPreviewProps> = ({
   sessionId,
   visible = true,
   height = 400,
+  onDataCleared,
 }) => {
   const [data, setData] = useState<DataRecord[]>([]);
   const [loading, setLoading] = useState(false);
@@ -99,6 +111,7 @@ const FetchedDataPreview: React.FC<FetchedDataPreviewProps> = ({
   const [selectedRecord, setSelectedRecord] = useState<DataRecord | null>(null);
   const [dataStats, setDataStats] = useState<DataStats | null>(null);
   const [fieldAnnotations, setFieldAnnotations] = useState<Record<string, FieldAnnotation>>({});
+  const [clearing, setClearing] = useState(false);
 
   // 加载数据统计
   const loadDataStats = useCallback(async () => {
@@ -386,6 +399,54 @@ const FetchedDataPreview: React.FC<FetchedDataPreviewProps> = ({
     loadDataStats();
   };
 
+  const readErrorMessage = (error: unknown): string => {
+    if (typeof error === "object" && error !== null && "response" in error) {
+      const data = (
+        error as { response?: { data?: { message?: string; error?: string } } }
+      ).response?.data;
+      if (data?.message) return data.message;
+      if (data?.error) return data.error;
+    }
+    if (error instanceof Error) return error.message;
+    return "清空数据失败";
+  };
+
+  const handleClearData = () => {
+    const recordCount = dataStats?.totalRecords ?? pagination.total;
+    Modal.confirm({
+      title: "清空数据表",
+      content: `将删除已入库的 ${recordCount} 条记录，表结构会保留。清空后可以重新拉取。`,
+      okText: "清空",
+      okType: "danger",
+      cancelText: "取消",
+      onOk: async () => {
+        setClearing(true);
+        try {
+          const response = await api.delete<ClearDataResponse>(
+            `/data-fetch/data/${sessionId}`
+          );
+          if (!response.data.success) {
+            throw new Error(response.data.message || "清空数据失败");
+          }
+          const clearedRecords = response.data.data?.clearedRecords ?? recordCount;
+          setData([]);
+          setSelectedRowKeys([]);
+          setPagination((current) => ({ ...current, page: 1, total: 0 }));
+          setDataStats((current) =>
+            current ? { ...current, totalRecords: 0 } : current
+          );
+          message.success(`已清空 ${clearedRecords} 条记录`);
+          onDataCleared?.();
+          await loadDataStats();
+        } catch (error: unknown) {
+          message.error(readErrorMessage(error));
+        } finally {
+          setClearing(false);
+        }
+      },
+    });
+  };
+
   // 导出数据
   const handleExport = async () => {
     try {
@@ -521,6 +582,15 @@ const FetchedDataPreview: React.FC<FetchedDataPreviewProps> = ({
                 disabled={pagination.total === 0}
               >
                 导出
+              </Button>
+              <Button
+                danger
+                icon={<DeleteOutlined />}
+                onClick={handleClearData}
+                loading={clearing}
+                disabled={(dataStats?.totalRecords ?? pagination.total) === 0}
+              >
+                清空数据
               </Button>
               <Button
                 icon={<ReloadOutlined />}

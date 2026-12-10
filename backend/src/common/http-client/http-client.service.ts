@@ -26,7 +26,7 @@ export interface HttpResponse<T = any> {
 @Injectable()
 export class HttpClientService {
   private readonly logger = new Logger(HttpClientService.name);
-  private readonly defaultTimeout = 30000; // 30秒
+  private readonly defaultTimeout = 0;
   private readonly defaultRetries = 3;
   private readonly defaultRetryDelay = 1000; // 1秒
 

@@ -200,8 +200,11 @@ export class DataSessionService {
   ): Promise<DataSession> {
     const session = await this.getSessionById(id, userId);
 
-    // 验证状态转换的合法性
-    if (updateSessionDto.status) {
+    // 状态未变化时不校验流转，避免重复提交被当成非法转换
+    if (
+      updateSessionDto.status &&
+      updateSessionDto.status !== session.status
+    ) {
       this.validateStatusTransition(session.status, updateSessionDto.status);
     }
 
@@ -457,6 +460,10 @@ export class DataSessionService {
       const session = await this.sessionRepository.findOne({ where: { id } });
       if (!session) {
         throw new NotFoundException(`会话 ${id} 不存在`);
+      }
+
+      if (session.status === status) {
+        return session;
       }
 
       this.validateStatusTransition(session.status, status);

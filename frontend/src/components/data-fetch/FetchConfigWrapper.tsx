@@ -11,6 +11,8 @@ import {
   Progress,
   Alert,
   Tooltip,
+  Switch,
+  Modal,
 } from "antd";
 import {
   SettingOutlined,
@@ -64,7 +66,10 @@ interface FetchConfigWrapperProps {
   formValid?: boolean; // 表单是否有效
   onConfigChange?: (config: FetchConfig) => void;
   onSmokeTestComplete?: (result: SmokeTestResponse) => void;
-  onStartFetch?: (config: FetchConfig) => void;
+  onStartFetch?: (
+    config: FetchConfig,
+    options?: { rebuildTable?: boolean }
+  ) => void;
   onSaveConfig?: (config: FetchConfig) => void;
   loading?: boolean;
   fetchStatus?: FetchStatus | null;
@@ -72,6 +77,7 @@ interface FetchConfigWrapperProps {
   onEnterAnnotation?: () => void;
   onEnterDataAnalysis?: () => void;
   sessionId?: string; // 添加sessionId用于显示历史数据
+  onDataCleared?: () => void;
   onFieldMappingsChange?: (
     mappings: Record<
       string,
@@ -103,6 +109,7 @@ export const FetchConfigWrapper: React.FC<FetchConfigWrapperProps> = ({
   onEnterAnnotation,
   onEnterDataAnalysis,
   sessionId,
+  onDataCleared,
   onFieldMappingsChange,
 }) => {
   const [loadedFields, setLoadedFields] = React.useState<
@@ -110,6 +117,7 @@ export const FetchConfigWrapper: React.FC<FetchConfigWrapperProps> = ({
   >([]);
   const [loadingFields, setLoadingFields] = React.useState(false);
   const [isFormValid, setIsFormValid] = React.useState(formValid);
+  const [rebuildTable, setRebuildTable] = React.useState(false);
 
   console.log(
     "[FetchConfigWrapper] initialFieldMappings:",
@@ -309,10 +317,24 @@ export const FetchConfigWrapper: React.FC<FetchConfigWrapperProps> = ({
           (initialFieldMappings &&
             Object.keys(initialFieldMappings).length > 0)) && (
           <div>
-            {/* 数据预览 */}
-            {fetchStatus?.status === "completed" && sessionId ? (
+            {/* 数据预览：
+                1) 刚做了测试拉取 → 只展示本次冒烟样本
+                2) 已正式入库且无新的冒烟结果 → 展示正式库数据
+                3) 其它 → 空态 / 已保存字段配置 */}
+            {smokeTestResult ? (
+              <DataPreview
+                testResult={smokeTestResult}
+                initialFieldMappings={initialFieldMappings}
+                onFieldMappingsChange={onFieldMappingsChange}
+                sessionId={sessionId}
+              />
+            ) : fetchStatus?.status === "completed" && sessionId ? (
               <>
-                <FetchedDataPreview sessionId={sessionId} height={500} />
+                <FetchedDataPreview
+                  sessionId={sessionId}
+                  height={500}
+                  onDataCleared={onDataCleared}
+                />
                 {/* 字段配置与标注 - 只在已拉取数据时显示 */}
                 {(() => {
                   const hasFieldMappings =
@@ -335,7 +357,9 @@ export const FetchConfigWrapper: React.FC<FetchConfigWrapperProps> = ({
 
                   // 使用 loadedFields（包含样本数据），如果有 initialFieldMappings 则合并配置
                   let fields = loadedFields;
-                  let value = {};
+                  let value: NonNullable<
+                    React.ComponentProps<typeof EnhancedFieldSelector>["value"]
+                  > = {};
 
                   if (hasLoadedFields) {
                     // 如果有 initialFieldMappings，将其配置合并到字段中
@@ -346,7 +370,17 @@ export const FetchConfigWrapper: React.FC<FetchConfigWrapperProps> = ({
                       );
                     } else {
                       // 没有 initialFieldMappings，创建默认配置
-                      const defaultMappings: Record<string, any> = {};
+                      const defaultMappings: Record<
+                        string,
+                        {
+                          mappedName: string;
+                          enabled: boolean;
+                          type: string;
+                          displayOrder: number;
+                          isVisible: boolean;
+                          description: string;
+                        }
+                      > = {};
                       loadedFields.forEach((field, index) => {
                         defaultMappings[field.name] = {
                           mappedName: field.name,
@@ -382,7 +416,8 @@ export const FetchConfigWrapper: React.FC<FetchConfigWrapperProps> = ({
                           fields={fields}
                           value={value}
                           onChange={onFieldMappingsChange || (() => {})}
-                          readonly={fetchStatus?.status === "completed"}
+                          // 已入库后仍允许改去重字段等配置，便于再次「开始拉取」
+                          readonly={false}
                         />
                       </Card>
                     </div>
@@ -443,6 +478,16 @@ export const FetchConfigWrapper: React.FC<FetchConfigWrapperProps> = ({
                   </Tooltip>
                 </Col>
                 <Col span={12}>
+                  <div style={{ marginBottom: 8 }}>
+                    <Space>
+                      <Switch
+                        checked={rebuildTable}
+                        onChange={setRebuildTable}
+                        disabled={loading}
+                      />
+                      <Text>清空表结构</Text>
+                    </Space>
+                  </div>
                   <Tooltip
                     title={
                       !isFormValid
@@ -452,6 +497,8 @@ export const FetchConfigWrapper: React.FC<FetchConfigWrapperProps> = ({
                           Object.values(fieldMappings).filter((m) => m.enabled)
                             .length === 0
                         ? "请至少选择一个字段进行入库"
+                        : rebuildTable
+                        ? "将删除现有表的全部字段和数据，按当前配置重建后再拉取"
                         : ""
                     }
                   >
@@ -476,24 +523,42 @@ export const FetchConfigWrapper: React.FC<FetchConfigWrapperProps> = ({
                           );
                           return;
                         }
-                        if (onStartFetch) {
-                          // 清理不需要的字段
-                          const cleanConfig: FetchConfig = {
-                            apiUrl: config.apiUrl,
-                            method: config.method || "GET",
-                            headers: config.headers || {},
-                            queryParams: config.queryParams || [],
-                            enablePagination: config.enablePagination || false,
-                            paginationType: config.paginationType,
-                            pageField: config.pageField,
-                            totalField: config.totalField,
-                            pageSize: config.pageSize,
-                            stepSize: config.stepSize,
-                            name: config.name,
-                            dataPath: config.dataPath,
-                          };
-                          onStartFetch(cleanConfig);
+                        if (!onStartFetch) {
+                          return;
                         }
+                        // 清理不需要的字段
+                        const cleanConfig: FetchConfig = {
+                          apiUrl: config.apiUrl,
+                          method: config.method || "GET",
+                          headers: config.headers || {},
+                          queryParams: config.queryParams || [],
+                          enablePagination: config.enablePagination || false,
+                          paginationType: config.paginationType,
+                          pageField: config.pageField,
+                          totalField: config.totalField,
+                          pageSize: config.pageSize,
+                          stepSize: config.stepSize,
+                          name: config.name,
+                          dataPath: config.dataPath,
+                        };
+                        const startFetch = () => {
+                          onStartFetch(cleanConfig, {
+                            rebuildTable,
+                          });
+                        };
+                        if (!rebuildTable) {
+                          startFetch();
+                          return;
+                        }
+                        Modal.confirm({
+                          title: "清空表结构并重新拉取",
+                          content:
+                            "将删除现有数据表的全部字段和已入库数据，按当前字段配置重建表结构后再拉取。此操作不可恢复。",
+                          okText: "清空并拉取",
+                          okType: "danger",
+                          cancelText: "取消",
+                          onOk: startFetch,
+                        });
                       }}
                     >
                       开始拉取
